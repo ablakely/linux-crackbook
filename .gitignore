@@ -1,0 +1,8 @@
+# Kernel source, build outputs, cached packages, and transient verification files.
+/source/
+/build/
+/dist/
+/arch-packaging/
+/packages/
+/src/
+/pkg/

@@ -1,0 +1,18 @@
+--- a/drivers/platform/x86/apple-gmux.c
++++ b/drivers/platform/x86/apple-gmux.c
+@@ -902,10 +902,15 @@
+ 				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC);
+ 			gmux_data->force_igd_saved_default =
+ 				pci_dev_get(vga_default_device());
++			pr_info("force_igd: current default VGA is %s; routing internal panel to Intel\n",
++					vga_default_device() == dis ? "Radeon" : "other");
+ 			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DDC, 1);
+ 			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DISPLAY, 2);
+ 			vga_set_default_device(igd);
+ 			gmux_data->force_igd_active = true;
++			pr_info("force_igd: GMUX display=0x%02x DDC=0x%02x; Intel default VGA selected\n",
++				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY),
++				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC));
+ 		}
+ 		pci_dev_put(igd);
+ 		pci_dev_put(dis);

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+jobs=${JOBS:-4}
+mkdir -p "$root/build" "$root/packages" "$root/dist"
+export MAKEFLAGS="-j$jobs"
+export SRCDEST="$root/dist"
+export BUILDDIR="$root/build"
+export PKGDEST="$root/packages"
+export RUSTC=rustc BINDGEN=bindgen CC=gcc
+if [[ -d "$root/build/rust-root/usr/bin" ]]; then
+  export PATH="$root/build/rust-root/usr/bin:$PATH"
+  export RUST_LIB_SRC="$root/build/rust-root/usr/lib/rustlib/src/rust/library"
+fi
+cd "$root"
+makepkg --cleanbuild --force --nodeps -p PKGBUILD 2>&1 | tee "$root/build/package-build.log"

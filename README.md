@@ -1,9 +1,22 @@
 # Linux CrackBook
 
-Experimental Arch Linux kernel packaging for legacy dual-GPU Apple MacBook Pros, starting with MacBookPro11,5. Phase 1 is source review, reproducible packaging, and compile qualification on THICCpad. It does not authorize deployment or hardware experiments.
+Experimental Arch kernel packaging for legacy dual-GPU Apple MacBook Pros, initially MacBookPro11,5. This repository contains packaging, config, ordered patches, validation scripts, and qualification documentation; kernel source and build artifacts are excluded.
 
-## Status
+## Phase 1 status
 
-The repository is a packaging overlay, not a kernel source tree. Preserve the stock `linux-lts` and recovery initramfs. The proposed `linux-crackbook` package uses independent image/module paths and the headers package is independently named. Review `ROADMAP.md` and the qualification gates before using any build artifact.
+The target baseline is Arch `linux-lts 6.18.67-1`. Its packaging commit, kernel archive, exact config, downstream patches, and derived patch hashes are recorded in `docs/upstream-references.md` and `docs/source-manifest.sha256`. The package is renamed `linux-crackbook`; its kernel release and module directory are isolated as `6.18.67-1-crackbook`. Its headers are `linux-crackbook-headers`.
 
-The exact archived Arch packaging revision and the three upstream patch inputs must be pinned and recorded before building. See [upstream references](docs/upstream-references.md). No hardware function is claimed qualified by source review or compilation.
+The experimental `apple_gmux.force_igd=1` path is opt-in and restricted to the exact MacBookPro11,5 DMI strings, indexed GMUX, Intel `8086:0d26` at `0000:00:02.0`, and Radeon `1002:6821` at `0000:01:00.0`. Default Radeon routing remains unchanged when disabled. It is not a promise that GMUX routing alone fixes Intel AUX; panel power sequencing and firmware initialization may still matter.
+
+## Build and validation
+
+Use THICCpad or another build host. Verify resource availability first, then run:
+
+```bash
+SRCDEST="$PWD/dist" makepkg --verifysource -p PKGBUILD
+sha256sum --check docs/source-manifest.sha256
+scripts/validate-source.sh /path/to/linux-6.18.67
+scripts/build-packages.sh
+```
+
+The build helper uses four jobs by default and writes its log under ignored `build/package-build.log`. It does not install packages. See `docs/qualification.md` for package inspection and validation stages. Keep stock `linux-lts` and its recovery initramfs intact; do not install, activate, or boot the experimental kernel as part of Phase 1.

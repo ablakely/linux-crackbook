@@ -1,13 +1,28 @@
 # Upstream references and provenance
 
-Requested review inputs:
+## Verified kernel and Arch inputs
 
-- Arch package `linux-lts 6.18.67-1`: https://archlinux.org/packages/core/x86_64/linux-lts/ and file list at https://archlinux.org/packages/core/x86_64/linux-lts/files/ . Obtain archived PKGBUILD/config from Arch packaging history and record the immutable commit ID plus checksums before build. The live package page is not itself an immutable build input.
-- DDI-A four-lane quirk proposal: https://lists.openwall.net/linux-kernel/2026/09/17/2543
-- GMUX proposal: https://lists.openwall.net/linux-kernel/2026/10/30/847
-- T2 early Intel selection patch: https://github.com/t2linux/linux-t2-patches/blob/main/2009-apple-gmux-allow-switching-to-igpu-at-probe.patch . Resolve `main` to a commit and record blob SHA-256 before adoption; inspect dependencies and MMIO/indexed access differences. Do not apply the series wholesale.
-- MacBookPro11,5 EFI reference: https://github.com/bbatchelder/macbookpro11-5-intel-efi
-- VGA switcheroo documentation: https://www.kernel.org/doc/html/latest/gpu/vga-switcheroo.html
-- Stable Linux v6.18.67 tag: https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux-stable.git/+/refs/tags/v6.18.67
+- Arch packaging repository: `https://gitlab.archlinux.org/archlinux/packaging/packages/linux-lts.git`
+- Package tag `6.18.67-1` resolves to commit `94fc7f3e6f8cd776601103fbf2e679bb5882c30f`.
+- Linux stable tag `v6.18.67` resolves to commit `18432203ad73e7a43af5a25973d8c8f0746a8121` (annotated tag object `3d3634ad614a2264fa413e9b361fc997164a3a19`). Kernel.org archive `linux-6.18.67.tar.xz` matches the Arch PKGBUILD SHA-256: `5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c`.
+- The package PKGBUILD, x86_64 config, and Arch downstream patch hashes are in `source-manifest.sha256`. All three Arch patches are retained unchanged and applied before project patches.
 
-Search results indicate the DDI-A quirk proposal exists, but do not establish whether it is included in exact stable v6.18.67. Confirm by inspecting `drivers/gpu/drm/i915/display/intel_display_device.c` in that source before deciding whether to backport. Preserve original author, sign-off, and license notices in each derived patch. Record immutable commit IDs and content hashes in a provenance manifest before incorporating external text.
+## DDI A four-lane fix
+
+Proposal: https://lists.openwall.net/linux-kernel/2026/09/17/2543
+
+Review: https://lists.openwall.net/linux-kernel/2026/10/30/847
+
+The exact stable source was inspected at `drivers/gpu/drm/i915/display/intel_ddi.c` and `intel_quirks.c`. `intel_ddi_a_force_4_lanes()` existed for Broxton/Gemini Lake but no Apple MacBookPro11,5 DMI quirk existed. The local change follows the proposal's narrow exact DMI match and uses the existing lane override path. Attribution and review provenance are recorded in `patches/README.md`; no claim of hardware qualification is made for this local backport.
+
+## Early GMUX selection reference
+
+T2 Linux patch: https://github.com/t2linux/linux-t2-patches/blob/210dd28b751eb389c55e25689aa042d3b6d992f9/2009-apple-gmux-allow-switching-to-igpu-at-probe.patch
+
+Repository commit: `210dd28b751eb389c55e25689aa042d3b6d992f9`; patch SHA-256: `39ccdf7184af930da5059433663095e0b1d27ba0a7689d49f060648046e23979`.
+
+The referenced T2 patch changes four areas: AMDGPU probe deferral, VGA switcheroo probe deferral, exporting `vga_set_default_device()`, and GMUX selection. This project only adapted the module parameter/routing idea and needed VGA arbiter symbol export. It does not adopt the broad probe-deferral edits. The pre-T2 Retina hardware uses indexed I/O (`GMUX_PORT_READ`, `GMUX_PORT_WRITE`, `GMUX_PORT_VALUE`) serialized by `index_lock`; T2 uses MMIO, so the local code goes through the existing GMUX read/write callbacks and is restricted to indexed devices.
+
+The local change requires exact DMI `Apple Inc.` / `MacBookPro11,5` and exact PCI domain/bus/devfn and vendor/device checks for Intel `8086:0d26` at `0000:00:02.0` and AMD `1002:6821` at `0000:01:00.0`. It leaves behavior untouched unless `force_igd` is true. It routes display/DDC and updates VGA default ownership. Probe ordering still depends on loading GMUX before display drivers in the initramfs. Changing the route alone may not make AUX work because panel power sequencing and firmware eDP initialization can also be required.
+
+Other references: https://github.com/bbatchelder/macbookpro11-5-intel-efi and https://www.kernel.org/doc/html/latest/gpu/vga-switcheroo.html . EFI material is reference only; this project makes no EFI or firmware changes.
