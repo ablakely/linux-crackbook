@@ -5,5 +5,5 @@ fc4525901142589d4bf7d2b8d1bc474647bff879e610147cd3498eca935a2289  0001-add-sysct
 a5497e9e0a47a581cf7d259419b1ede98096512d2e671222caf59a06816c9167  0002-drm-amdgpu-avoid-memory-allocation-in-the-critical-c.patch
 44caa7c6a79055539f16ab118bece58934cdf93557643a50017634366c864b91  0003-drm-amdgpu-use-GFP_ATOMIC-instead-of-NOWAIT-in-the-c.patch
 59b08f0a8ce6e7f2b4e562ba3693221a8a4cf07851210945c947c4312ea28041  patches/0001-i915-macbookpro11-5-ddi-a-four-lanes.patch
-d8dc6db11849c74bdb827e8f5fda21003dc681f5b30bf64da14d79a040bc5abd  patches/0002-apple-gmux-indexed-igd-routing.patch
-6fecdfd2b6d8f049dd98031bb5cdad7cffb5bd793607d87220a595f04f9ea74f  patches/0003-apple-gmux-routing-diagnostics.patch
+6516e62a8a400dacaf135e33d212257a1290c31112b24b4b961a2e4a18884a2b  patches/0002-apple-gmux-indexed-igd-routing.patch
+b843b19ca80a9251195691d898f09ef5a9cf000388d5c88c6ac9735a5d480d66  patches/0003-apple-gmux-routing-diagnostics.patch

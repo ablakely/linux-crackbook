@@ -28,13 +28,6 @@ makedepends=(
   xz
   zlib
   zstd
-
-  # htmldocs
-  graphviz
-  imagemagick
-  python-sphinx
-  python-yaml
-  texlive-latexextra
 )
 options=(
   !debug
@@ -63,7 +56,7 @@ sha256sums=(
   '44caa7c6a79055539f16ab118bece58934cdf93557643a50017634366c864b91'
   '59b08f0a8ce6e7f2b4e562ba3693221a8a4cf07851210945c947c4312ea28041'
   '2d10800ba5e73985009075d463ee8bec09b1ab453c95100e791717a6e6ac277a'
-  '6fecdfd2b6d8f049dd98031bb5cdad7cffb5bd793607d87220a595f04f9ea74f'
+  'b843b19ca80a9251195691d898f09ef5a9cf000388d5c88c6ac9735a5d480d66'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')
@@ -172,10 +165,6 @@ _package() {
     VIRTUALBOX-GUEST-MODULES
     WIREGUARD-MODULE
   )
-  replaces=(
-    wireguard-lts
-  )
-
   cd $_srcname
   local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
 

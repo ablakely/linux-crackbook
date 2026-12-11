@@ -78,7 +78,7 @@
  	struct resource *res;
  	struct backlight_properties props;
  	struct backlight_device *bdev = NULL;
-@@ -843,6 +890,27 @@
+@@ -843,6 +890,33 @@
  		goto err_free;
  	}
  
@@ -94,10 +94,16 @@
 +				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC);
 +			gmux_data->force_igd_saved_default =
 +				pci_dev_get(vga_default_device());
++			gmux_data->force_igd_active = true;
 +			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DDC, 1);
 +			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DISPLAY, 2);
-+			vga_set_default_device(igd);
-+			gmux_data->force_igd_active = true;
++			if (gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY) != 2 ||
++			    gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC) != 1) {
++				pr_err("force_igd: GMUX route readback failed; restoring prior routing\n");
++				gmux_force_igd_rollback(gmux_data);
++			} else {
++				vga_set_default_device(igd);
++			}
 +		}
 +		pci_dev_put(igd);
 +		pci_dev_put(dis);
@@ -106,7 +112,7 @@
  get_version:
  	if (gmux_data->config->read_version_as_u32) {
  		version = gmux_read32(gmux_data, GMUX_PORT_VERSION_MAJOR);
-@@ -978,6 +1046,7 @@
+@@ -978,6 +1052,7 @@
  	if (gmux_data->iomem_base)
  		iounmap(gmux_data->iomem_base);
  err_release:
@@ -114,7 +120,7 @@
  	if (gmux_data->config->resource_type == IORESOURCE_MEM)
  		release_mem_region(gmux_data->iostart, gmux_data->iolen);
  	else
-@@ -991,6 +1060,7 @@
+@@ -991,6 +1066,7 @@
  {
  	struct apple_gmux_data *gmux_data = pnp_get_drvdata(pnp);
  

@@ -13,4 +13,10 @@ if [[ -d "$root/build/rust-root/usr/bin" ]]; then
   export RUST_LIB_SRC="$root/build/rust-root/usr/lib/rustlib/src/rust/library"
 fi
 cd "$root"
-makepkg --cleanbuild --force --nodeps -p PKGBUILD 2>&1 | tee "$root/build/package-build.log"
+makepkg_args=(--force --nodeps)
+if [[ ${CLEANBUILD:-0} == 1 || ! -f "$BUILDDIR/linux-crackbook/src/linux-6.18.67/.config" ]]; then
+  makepkg_args+=(--cleanbuild)
+else
+  makepkg_args+=(--noextract)
+fi
+makepkg "${makepkg_args[@]}" -p PKGBUILD 2>&1 | tee "$root/build/package-build.log"
