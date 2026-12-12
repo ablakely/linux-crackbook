@@ -19,8 +19,10 @@ module=$(find "$root/build/package-inspection/kernel/usr/lib/modules/$release" -
 modinfo -F parm "$module" | tee "$root/build/package-inspection/apple-gmux-params.txt" | grep -q '^force_igd:'
 modinfo -F vermagic "$module" | grep -q "^$release "
 sha256sum "$kernel" "$headers" | tee "$root/build/package-inspection/package-sha256.txt"
-bsdtar -tf "$kernel" | sort -u > "$root/build/package-inspection/kernel-files.txt"
-bsdtar -tf "$headers" | sort -u > "$root/build/package-inspection/headers-files.txt"
+# Ignore archive metadata and directories: these entries may be shared by
+# distinct packages without either package owning the same file.
+bsdtar -tf "$kernel" | awk '!/\/$/ && $0 !~ /^\.(BUILDINFO|MTREE|PKGINFO)$/' | sort -u > "$root/build/package-inspection/kernel-files.txt"
+bsdtar -tf "$headers" | awk '!/\/$/ && $0 !~ /^\.(BUILDINFO|MTREE|PKGINFO)$/' | sort -u > "$root/build/package-inspection/headers-files.txt"
 if comm -12 "$root/build/package-inspection/kernel-files.txt" "$root/build/package-inspection/headers-files.txt" | grep -q .; then
   echo 'kernel and headers packages own overlapping paths' >&2
   exit 1

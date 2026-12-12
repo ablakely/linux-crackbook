@@ -55,7 +55,7 @@ sha256sums=(
   'a5497e9e0a47a581cf7d259419b1ede98096512d2e671222caf59a06816c9167'
   '44caa7c6a79055539f16ab118bece58934cdf93557643a50017634366c864b91'
   '59b08f0a8ce6e7f2b4e562ba3693221a8a4cf07851210945c947c4312ea28041'
-  '2d10800ba5e73985009075d463ee8bec09b1ab453c95100e791717a6e6ac277a'
+  '6516e62a8a400dacaf135e33d212257a1290c31112b24b4b961a2e4a18884a2b'
   'b843b19ca80a9251195691d898f09ef5a9cf000388d5c88c6ac9735a5d480d66'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
@@ -97,6 +97,11 @@ prepare() {
 
 build() {
   cd $_srcname
+
+  if [[ ${CRACKBOOK_SKIP_BUILD:-0} == 1 ]]; then
+    echo "Skipping compilation; packaging the existing build tree."
+    return 0
+  fi
 
   make all
   make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1
@@ -270,7 +275,7 @@ _package-headers() {
     localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
   install -Dt "$builddir/kernel" -m644 kernel/Makefile
   install -Dt "$builddir/arch/$karch" -m644 arch/$karch/Makefile
-  cp -t "$builddir" -a scripts
+  cp -t "$builddir" --preserve=mode,timestamps -R scripts
   ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
 
   if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
@@ -282,8 +287,8 @@ _package-headers() {
   fi
 
   echo "Installing headers..."
-  cp -t "$builddir" -a include
-  cp -t "$builddir/arch/$karch" -a arch/$karch/include
+  cp -t "$builddir" --preserve=mode,timestamps -R include
+  cp -t "$builddir/arch/$karch" --preserve=mode,timestamps -R arch/$karch/include
   install -Dt "$builddir/arch/$karch/kernel" -m644 arch/$karch/kernel/asm-offsets.s
 
   install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h

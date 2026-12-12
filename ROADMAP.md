@@ -11,10 +11,12 @@
 - [x] Create separate kernel and headers package names with isolated `6.18.67-1-crackbook` module release.
 - [x] Build ordered patch applicability validation and verify cumulative application.
 - [x] Restore complete supplied hardware evidence and document AUX/panel-sequencing uncertainty.
-- [ ] Complete kernel, apple-gmux/i915 module compilation and package generation on THICCpad. A full Arch configuration build was started at four jobs, then interrupted with SIGINT after the owner reported 97°C CPU temperature. Compilation had reached later configured network/USB modules; the full kernel link and package generation did not complete. No package was generated. Resume only after the owner confirms the thermal service and host temperatures are stable.
-- [ ] Inspect package contents, module metadata, package ownership, and coexistence against stock `linux-lts`.
-- [ ] Publish complete Phase 1 candidate after build/package validation. This checkpoint publishes the implementation and records the interrupted build; it is not the completed candidate.
-- [ ] Hardware qualification remains a separate later gate; do not deploy or activate in Phase 1.
+- [x] Compile the full configured kernel and modules on THICCpad. The build produced `vmlinux`, `bzImage`, `apple-gmux.ko`, `i915.ko`, and `amdgpu.ko`; compilation is not hardware qualification.
+- [x] Generate independent `linux-crackbook` and `linux-crackbook-headers` packages without installing them.
+- [x] Verify source checksums, ordered cumulative patch application, static implementation guards, package release isolation, `force_igd` module parameter, and package file ownership against stock `linux-lts`.
+- [x] Record package hashes and update the qualification record.
+- [ ] Publish the completed Phase 1 implementation candidate.
+- [ ] Physical hardware qualification remains a separate gate; no deployment or activation is authorized in this phase.
 
 ## Future phases
 
