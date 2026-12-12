@@ -65,3 +65,21 @@ The pinned Linux 6.18.67 source review found fbcon's framebuffer unregister/rebi
 The source review found AMDGPU runtime-PM detection falls through to unavailable when ATPX is not usable, PCI `_PR3` is absent, and BACO is unsupported. Owner-supplied DSDT/SSDT evidence directly shows no `_PR3` nameseg on the `PEG0` root-port namespace. Linux 6.18.67 derives `has_pr3=false` from this condition; no runtime PM operation was attempted. See the full evidence hash manifest and disassembly procedure in `hardware-evidence.md` and `runtime-pm-analysis.md`.
 
 The November 14 2026 GMUX runtime proposal is pinned by complete thread URL, Message-ID, and archive SHA-256 in `upstream-references.md`. Its T2-only power/PCI changes and review-thread concerns (including HDAU-coupled PCI state handling) require further compatibility work; its DMI list does not include MacBookPro11,5. See `runtime-pm-analysis.md` for staged design and safety gates.
+# Pkgrel-3 software build record — 2026-12-12
+
+The candidate was built on THICCpad with `JOBS=8 scripts/build-packages.sh`. The normal full Kbuild path produced Linux `6.18.67-3-crackbook`, the configured module set, and independent kernel and headers packages. The package-only script completed successfully. An optional bpftool Clang feature probe logged `-Wformat-security` during capability detection; it did not prevent kernel, module, or package generation. The highest sampled CPU package temperature during packaging was 85°C, below the owner's sustained 90°C reduction threshold.
+
+Post-build source comparison confirmed that all 23 patched files in the compiled source tree match the cumulative validation tree. The completed fingerprint was recorded and then independently re-verified against pinned source, patch, config, compiled-source, and module-output inputs. The release string is `6.18.67-3-crackbook`.
+
+Generated package hashes:
+
+```text
+fa9f339d9cdcdecefb31bdfe4a235f272499ebf57395a9964451ed61ae2bdb5a  linux-crackbook-6.18.67-3-x86_64.pkg.tar.zst
+13298f2e67858e9a19f48b26b8640ad32c215c191c3c244bf6e96bfd4a4e8205  linux-crackbook-headers-6.18.67-3-x86_64.pkg.tar.zst
+6cc52e1dc48e6a1e6b451617bc891171f9d56bfaa46ec7f976a5a30d26da2d6d  completed-build.sha256
+```
+
+Fresh extraction inspection passed for kernel image/module release pairing, `apple_gmux.force_igd`, `amdgpu.gmux_runpm`, embedded diagnostics/rollback strings, required headers build tools, and non-overlapping ownership against both stock Arch packages. Full cumulative patch validation passed. Static and shell syntax checks passed, as did the numeric PCI vendor regression and GRUB generator regression. The ACPI inspection regression could not run because `iasl` is not installed on THICCpad; it stopped at its explicit dependency check. ACPI source/evidence review remains documented separately.
+
+This is source, build, and package qualification only. No candidate package was installed and no physical runtime PM operation was performed. The helper-level tests do not exercise or qualify all AMDGPU runtime callbacks; active external display/audio, PRIME wake, repeated transitions, system suspend, and powered-off register exclusion still require further source-level review and later separately authorized hardware qualification.
+
