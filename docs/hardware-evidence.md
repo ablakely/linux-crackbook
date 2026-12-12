@@ -53,7 +53,7 @@ Verified: 4 0xa 16
 Reported: 4 0xa 16
 ```
 
-This establishes four lanes at HBR 2.7 Gbit/s per lane. AMDGPU reports Runtime PM unavailable. Runtime PM is explicitly outside Phase 1 implementation scope.
+This establishes four lanes at HBR (2.7 Gbit/s per lane), not HBR2. AMDGPU reports Runtime PM unavailable. Runtime PM is explicitly outside Phase 1 implementation scope.
 
 These are owner-supplied observations, not independently reproduced by this development session. Changing GMUX routing alone may not restore AUX communication. Panel power sequencing, firmware initialization, and eDP pre-calibration are possible prerequisites. No hardware functionality is claimed as qualified by source review or compilation.
 
@@ -70,7 +70,7 @@ Intel: 0000:00:02.0, 8086:0d26, subsystem 106b:0148, VGA class 030000
 Radeon: 0000:01:00.0, 1002:6821, subsystem 106b:0149, VGA class 030000
 ```
 
-Radeon control boot: PASS, owner-reported. Kernel `6.18.67-1-crackbook` booted; Radeon R9 M370X acceleration, OpenGL 4.6 with Mesa 26.3.1, both Xorg GPU providers, and native Retina eDP at 2880x1800 were observed. GMUX firmware was indexed 4.0.20, `force_igd=N`, and no GPU resets or ring timeouts appeared in supplied logs.
+Revision-1 Radeon-control boot: PASS, owner-reported. Kernel `6.18.67-1-crackbook` booted; Radeon R9 M370X acceleration, OpenGL 4.6 with Mesa 26.3.1, both Xorg GPU providers, and native Retina eDP at 2880x1800 were observed. GMUX firmware was indexed 4.0.20, `force_igd=N`, and no GPU resets or ring timeouts appeared in supplied logs.
 
 Intel experimental boot: route attempt BLOCKED by the identity guard. `force_igd=Y`; GMUX loaded before i915 and the MacBookPro11,5 DDI A four-lane quirk was applied. The guard reported “machine or GPU PCI identities do not match MacBookPro11,5”, Radeon remained operational, and routing was not attempted. Thus the reported AUX `-110` remains untested under Intel routing. Source review found the Radeon check used `PCI_VENDOR_ID_AMD` (`0x1022`) while the device reports `0x1002`; the pinned Linux headers define this Radeon vendor as `PCI_VENDOR_ID_ATI`.
 
@@ -81,11 +81,11 @@ These physical results and identity details were supplied by the owner; the corr
 Owner-reported physical qualification of `6.18.67-2-crackbook` passed. This supersedes the earlier statement that corrected Intel routing remained outstanding.
 
 - GMUX selected display `0x02` and DDC `0x01`; Intel became default VGA.
-- Intel AUX, DPCD, and EDID reads succeeded. Four-lane HBR 2.7 Gbps link training completed.
+- Intel AUX, DPCD, and EDID reads succeeded. Four-lane HBR at 2.7 Gbps per lane link training completed.
 - Internal Retina eDP ran at 2880x1800, 59.99 Hz; Intel pipe A and eDP transcoder were active and visible output was confirmed.
 - Xorg/i3 desktop worked. Both GPUs had OpenGL 4.6 acceleration on Mesa 26.3.1. Intel was the default renderer; Radeon PRIME worked with `DRI_PRIME=pci-0000_01_00_0`.
 - `glmark2` passed at 800x600 windowed: Intel 1055, Radeon PRIME 1471.
-- Radeon control boot remained successful. No supplied logs showed GPU resets or ring timeouts.
+- The revision-2 hybrid boot qualified Intel as the desktop GPU and Radeon PRIME offload. No separate revision-2 Radeon-default control boot is claimed; the Radeon-default control result above is revision 1. No supplied logs showed GPU resets or ring timeouts.
 
 ### Framebuffer console handoff
 
@@ -106,4 +106,6 @@ VGA switcheroo enabled, IGD active, both graphics devices powered
 Apple indexed GMUX firmware 4.0.20
 ```
 
-No Radeon runtime suspend or power-off was attempted. The evidence shows AMDGPU's automatic mode did not enable runtime PM; it does not by itself establish whether `_PR3` or the ASIC's BACO capability was absent. See `runtime-pm-analysis.md` for source-derived gates and the data needed to distinguish them.
+No Radeon runtime suspend or power-off was attempted. The evidence source was `/home/aaron/crackbook-qualification/runtime-pm/`, captured on 2026-12-12. The owner supplied a DSDT, SSDT1 through SSDT13, and PCI/runtime-PM log; content hashes are in `runtime-pm-evidence.sha256`. ACPICA iASL 20260930 disassembly found `PEG0` at `\_SB.PCI0.PEG0` / PCI `0000:00:01.0`, but no `_PR3` nameseg anywhere in the supplied DSDT/SSDT namespace. Linux 6.18.67 sets AMDGPU `has_pr3` by calling `pci_pr3_present()` on the PCI root port; that helper requires an ACPI companion and `_PR3`. Therefore, for the captured firmware tables, `_PR3` is directly absent and AMDGPU `has_pr3` is source-derived false. The root port's PCI PM capability includes D3cold and `d3cold_allowed=1`; those facts do not provide the missing ACPI `_PR3` resource.
+
+The same PCI log directly records a device link from Radeon `01:00.0` (supplier) to Radeon HDMI audio `01:00.1` (consumer). At capture time audio was in D3hot/runtime-suspended and the GPU remained D0/runtime-active; this observes dependency ordering, not GPU power gating. See `runtime-pm-analysis.md` for remaining sequencing and rollback requirements.

@@ -28,9 +28,38 @@ if "$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
 	echo 'generator-controlled argument override was accepted' >&2
 	exit 1
 fi
-if "$generator" --boot-uuid 1234 --linux-path /boot/../vmlinuz \
+if "$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
+	--linux-path /boot/../vmlinuz \
 	--initrd-path /initrd --kernel-args 'root=UUID=x' >/dev/null 2>&1; then
 	echo 'path traversal was accepted' >&2
 	exit 1
 fi
+
+unsafe_args_list=($'root=UUID=x\nreboot' $'root=UUID=x\rreboot' \
+	'root=UUID=x amdgpu.runpm=1' 'root=UUID=x nomodeset' \
+	'root=UUID=x vfio-pci.ids=1002:6821' 'root=UUID=x acpi=off' \
+	'root=UUID=x amdgpu.gpu_recovery=0')
+for unsafe_args in "${unsafe_args_list[@]}"; do
+	if "$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
+		--linux-path /vmlinuz --initrd-path /initrd \
+		--kernel-args "$unsafe_args" >/dev/null 2>&1; then
+		echo "unsafe or conflicting kernel arguments were accepted: $unsafe_args" >&2
+		exit 1
+	fi
+done
+
+for bad_root_args in 'rw quiet' 'root=UUID=a root=UUID=b'; do
+	if "$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
+		--linux-path /vmlinuz --initrd-path /initrd \
+		--kernel-args "$bad_root_args" >/dev/null 2>&1; then
+		echo "missing/duplicate root argument was accepted: $bad_root_args" >&2
+		exit 1
+	fi
+done
+
+custom_args=$("$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
+	--linux-path /EFI/Linux/vmlinuz-crackbook \
+	--initrd-path /EFI/Linux/initramfs-crackbook.img \
+	--kernel-args 'root=UUID=deadbeef rw quiet splash acpi_osi=Linux')
+grep -Fq 'root=UUID=deadbeef rw quiet splash acpi_osi=Linux' <<<"$custom_args"
 echo 'GRUB entry generator regression checks passed'

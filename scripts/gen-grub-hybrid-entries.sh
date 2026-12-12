@@ -36,18 +36,24 @@ valid_grub_path() {
 }
 valid_grub_path "$linux_path" || { echo 'invalid GRUB kernel path' >&2; exit 2; }
 valid_grub_path "$initrd_path" || { echo 'invalid GRUB initrd path' >&2; exit 2; }
-[[ -n $kernel_args && $kernel_args =~ ^[A-Za-z0-9_.=/,:+-]+([[:space:]][A-Za-z0-9_.=/,:+-]+)*$ ]] || {
+[[ -n $kernel_args && $kernel_args != *$'\n'* && $kernel_args != *$'\r'* &&
+	$kernel_args =~ ^[A-Za-z0-9_.=/,:+-]+([[:space:]][A-Za-z0-9_.=/,:+-]+)*$ ]] || {
 	echo 'invalid kernel arguments' >&2; exit 2;
 }
 
+root_arg_count=0
 for arg in $kernel_args; do
+	if [[ $arg == root=* ]]; then
+		((root_arg_count += 1))
+	fi
 	case "$arg" in
-		apple_gmux.force_igd=*|initcall_blacklist=*|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*)
+		apple_gmux.force_igd=*|initcall_blacklist=*|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*|amdgpu.runpm=*|radeon.runpm=*|nouveau.runpm=*|amdgpu.gpu_recovery=0|nomodeset|i915.modeset=0|amdgpu.modeset=0|radeon.modeset=0|module_blacklist=*|modprobe.blacklist=*|rd.driver.blacklist=*|vfio-pci.ids=*|acpi=off|pci=noacpi)
 			echo "kernel argument is set by this generator: $arg" >&2
 			exit 2
 			;;
 	esac
 done
+[[ $root_arg_count == 1 ]] || { echo 'kernel arguments must contain exactly one root= argument' >&2; exit 2; }
 
 common_args="$kernel_args radeon.si_support=0 amdgpu.si_support=1 acpi_backlight=native amdgpu.dc=1"
 cat <<EOF

@@ -6,7 +6,7 @@ Experimental Arch kernel packaging for legacy dual-GPU Apple MacBook Pros, initi
 
 The target baseline is Arch `linux-lts 6.18.67-1`. Its packaging commit, kernel archive, exact config, downstream patches, and derived patch hashes are recorded in `docs/upstream-references.md` and `docs/source-manifest.sha256`. The Phase 2 corrective candidate increments pkgrel to 2: the kernel release and module directory are isolated as `6.18.67-2-crackbook`; headers are packaged separately as `linux-crackbook-headers`. Owner-supplied physical testing qualified Intel routing, native Retina output, Intel desktop, and Radeon PRIME offload; see `docs/hardware-evidence.md`.
 
-The experimental `apple_gmux.force_igd=1` path is opt-in and restricted to the exact MacBookPro11,5 DMI strings, indexed GMUX, Intel `8086:0d26` at `0000:00:02.0`, and Radeon `1002:6821` at `0000:01:00.0`. The qualified Intel boot used `initcall_blacklist=sysfb_init` for framebuffer-console handoff. No AMDGPU runtime-PM change is implemented or enabled; see `docs/runtime-pm-analysis.md` for source review, evidence, and safety gates.
+The experimental `apple_gmux.force_igd=1` path is opt-in and restricted to the exact MacBookPro11,5 DMI strings, indexed GMUX, Intel `8086:0d26` at `0000:00:02.0`, and Radeon `1002:6821` at `0000:01:00.0`. The qualified Intel boot used `initcall_blacklist=sysfb_init` for framebuffer-console handoff. It trained four lanes at HBR 2.7 Gbps per lane. Revision 1 has the physically qualified Radeon-control boot; revision 2 has the hybrid/Intel desktop and Radeon PRIME qualification, without a separately reported Radeon-default boot. No AMDGPU runtime-PM transition has been qualified; see `docs/runtime-pm-analysis.md`.
 
 ## Build and validation
 
