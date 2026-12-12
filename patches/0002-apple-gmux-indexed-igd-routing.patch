@@ -45,7 +45,7 @@
 +	*igd = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(2, 0));
 +	*dis = pci_get_domain_bus_and_slot(0, 1, PCI_DEVFN(0, 0));
 +	if (!*igd || !*dis || (*igd)->vendor != PCI_VENDOR_ID_INTEL ||
-+	    (*igd)->device != 0x0d26 || (*dis)->vendor != PCI_VENDOR_ID_AMD ||
++	    (*igd)->device != 0x0d26 || (*dis)->vendor != PCI_VENDOR_ID_ATI ||
 +	    (*dis)->device != 0x6821) {
 +		pci_dev_put(*igd);
 +		pci_dev_put(*dis);

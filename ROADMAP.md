@@ -21,6 +21,20 @@
 
 Physical hardware qualification is not part of this completed software phase and has not been performed. Do not install or activate these packages as part of Phase 1.
 
+## Phase 2 corrective candidate — software gates complete; physical Intel routing remains unqualified
+
+- [x] Record owner-supplied Radeon-control and Intel-experimental boot results, including verified DMI/PCI/subsystem identities.
+- [x] Confirm pinned Linux values: `PCI_VENDOR_ID_ATI=0x1002`, `PCI_VENDOR_ID_AMD=0x1022`.
+- [x] Correct the Radeon vendor guard, add individual identity diagnostics, and verify route/rollback register readback.
+- [x] Add a compile-and-run PCI vendor regression test using the pinned `pci_ids.h` numeric values.
+- [x] Increment kernel package release to `6.18.67-2-crackbook`; update release-aware inspection and recovery paths.
+- [x] Reconcile the prepared build tree; verify the prior fingerprint before updating the release, rebuild the full kernel/modules, then compare all nine patched source files and record the final source/config/output fingerprint.
+- [x] Generate pkgrel 2 kernel and headers packages without installing them.
+- [x] Inspect the generated packages, module parameter/readback strings, release vermagic, kernel image, headers tooling, staging equivalence, and stock-package path ownership.
+- [x] Publish updated evidence, hashes, and final Phase 2 corrective candidate.
+
+Phase 2 physical result so far: Radeon control boot passed. The Intel route was not attempted because the prior package rejected Radeon vendor `0x1002` while checking against AMD `0x1022`; the corrected route and Intel eDP/AUX remain to be tested.
+
 ## Future phases
 
 2. Qualify Intel eDP and native Retina output.

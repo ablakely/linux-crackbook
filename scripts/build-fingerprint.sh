@@ -43,6 +43,8 @@ current="$root/build/completed-build.current"
   sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
     scripts/build-packages.sh scripts/build-fingerprint.sh \
     scripts/validate-source.sh scripts/compare-compiled-source.sh \
+    scripts/check-static.sh scripts/inspect-packages.sh \
+    tests/test-pci-vendor-identities.sh \
     dist/linux-6.18.67.tar.xz "${patches[@]}"
   cd "$src"
   sha256sum "${artifacts[@]}" "${patched[@]}"

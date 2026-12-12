@@ -56,3 +56,22 @@ Reported: 4 0xa 16
 This establishes four lanes at HBR 2.7 Gbit/s per lane. AMDGPU reports Runtime PM unavailable. Runtime PM is explicitly outside Phase 1 implementation scope.
 
 These are owner-supplied observations, not independently reproduced by this development session. Changing GMUX routing alone may not restore AUX communication. Panel power sequencing, firmware initialization, and eDP pre-calibration are possible prerequisites. No hardware functionality is claimed as qualified by source review or compilation.
+
+## Phase 2 physical qualification evidence supplied by the owner
+
+Physical machine identity:
+
+```text
+DMI vendor: Apple Inc.
+Product: MacBookPro11,5
+Board: Mac-06F11F11946D27C5
+BIOS: 489.0.0.0.0
+Intel: 0000:00:02.0, 8086:0d26, subsystem 106b:0148, VGA class 030000
+Radeon: 0000:01:00.0, 1002:6821, subsystem 106b:0149, VGA class 030000
+```
+
+Radeon control boot: PASS, owner-reported. Kernel `6.18.67-1-crackbook` booted; Radeon R9 M370X acceleration, OpenGL 4.6 with Mesa 26.3.1, both Xorg GPU providers, and native Retina eDP at 2880x1800 were observed. GMUX firmware was indexed 4.0.20, `force_igd=N`, and no GPU resets or ring timeouts appeared in supplied logs.
+
+Intel experimental boot: route attempt BLOCKED by the identity guard. `force_igd=Y`; GMUX loaded before i915 and the MacBookPro11,5 DDI A four-lane quirk was applied. The guard reported “machine or GPU PCI identities do not match MacBookPro11,5”, Radeon remained operational, and routing was not attempted. Thus the reported AUX `-110` remains untested under Intel routing. Source review found the Radeon check used `PCI_VENDOR_ID_AMD` (`0x1022`) while the device reports `0x1002`; the pinned Linux headers define this Radeon vendor as `PCI_VENDOR_ID_ATI`.
+
+These physical results and identity details were supplied by the owner; the correction is based on that evidence and the pinned source constants. The corrected kernel must still be physically tested. No Intel eDP success is claimed.

@@ -18,7 +18,7 @@ bsdtar -xf "$kernel" -C "$inspection/kernel"
 bsdtar -xf "$headers" -C "$inspection/headers"
 diff -qr "$inspection/kernel/usr" "$root/build/linux-crackbook/pkg/linux-crackbook/usr"
 diff -qr "$inspection/headers/usr" "$root/build/linux-crackbook/pkg/linux-crackbook-headers/usr"
-release=6.18.67-1-crackbook
+release=6.18.67-2-crackbook
 kernel_tree="$inspection/kernel/usr/lib/modules/$release"
 headers_tree="$inspection/headers/usr/lib/modules/$release/build"
 [[ -f "$kernel_tree/vmlinuz" && -f "$kernel_tree/pkgbase" ]]
@@ -36,7 +36,9 @@ for module_path in drivers/platform/x86/apple-gmux.ko.zst drivers/gpu/drm/i915/i
   modinfo -F vermagic "$packaged_module" | grep -q "^$release "
 done
 zstd -dc "$module" | strings > "$inspection/apple-gmux-strings.txt"
-grep -Fq 'GMUX route readback failed; restoring prior routing' "$inspection/apple-gmux-strings.txt"
+grep -Fq 'GMUX route readback failed; expected display=' "$inspection/apple-gmux-strings.txt"
+grep -Fq 'rollback readback confirmed display=' "$inspection/apple-gmux-strings.txt"
+grep -Fq 'rollback readback mismatch; expected display=' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'force_igd: current default VGA is' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'GMUX display=0x%02x DDC=0x%02x; Intel default VGA selected' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'force_igd_active' "$inspection/apple-gmux-strings.txt"

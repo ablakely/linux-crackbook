@@ -1,15 +1,117 @@
 --- a/drivers/platform/x86/apple-gmux.c
 +++ b/drivers/platform/x86/apple-gmux.c
-@@ -902,6 +902,8 @@
+@@ -790,26 +790,59 @@
+ 
+ static bool gmux_force_igd_supported(struct pci_dev **igd, struct pci_dev **dis)
+ {
+-	if (!dmi_match(DMI_SYS_VENDOR, "Apple Inc.") ||
+-	    !dmi_match(DMI_PRODUCT_NAME, "MacBookPro11,5"))
++	if (!dmi_match(DMI_SYS_VENDOR, "Apple Inc.")) {
++		pr_warn("force_igd ignored: DMI system vendor is not Apple Inc.\n");
+ 		return false;
++	}
++	if (!dmi_match(DMI_PRODUCT_NAME, "MacBookPro11,5")) {
++		pr_warn("force_igd ignored: DMI product is not MacBookPro11,5\n");
++		return false;
++	}
+ 
+ 	*igd = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(2, 0));
++	if (!*igd) {
++		pr_warn("force_igd ignored: Intel GPU not found at 0000:00:02.0\n");
++		goto mismatch;
++	}
+ 	*dis = pci_get_domain_bus_and_slot(0, 1, PCI_DEVFN(0, 0));
+-	if (!*igd || !*dis || (*igd)->vendor != PCI_VENDOR_ID_INTEL ||
+-	    (*igd)->device != 0x0d26 || (*dis)->vendor != PCI_VENDOR_ID_ATI ||
+-	    (*dis)->device != 0x6821) {
+-		pci_dev_put(*igd);
+-		pci_dev_put(*dis);
+-		*igd = NULL;
+-		*dis = NULL;
+-		return false;
++	if (!*dis) {
++		pr_warn("force_igd ignored: Radeon not found at 0000:01:00.0\n");
++		goto mismatch;
++	}
++	if ((*igd)->vendor != PCI_VENDOR_ID_INTEL) {
++		pr_warn("force_igd ignored: Intel GPU vendor at 0000:00:02.0 is 0x%04x, expected 0x%04x\n",
++			(*igd)->vendor, PCI_VENDOR_ID_INTEL);
++		goto mismatch;
++	}
++	if ((*igd)->device != 0x0d26) {
++		pr_warn("force_igd ignored: Intel GPU device at 0000:00:02.0 is 0x%04x, expected 0x0d26\n",
++			(*igd)->device);
++		goto mismatch;
++	}
++	if ((*dis)->vendor != PCI_VENDOR_ID_ATI) {
++		pr_warn("force_igd ignored: Radeon vendor at 0000:01:00.0 is 0x%04x, expected 0x%04x\n",
++			(*dis)->vendor, PCI_VENDOR_ID_ATI);
++		goto mismatch;
++	}
++	if ((*dis)->device != 0x6821) {
++		pr_warn("force_igd ignored: Radeon device at 0000:01:00.0 is 0x%04x, expected 0x6821\n",
++			(*dis)->device);
++		goto mismatch;
+ 	}
+ 	return true;
++
++mismatch:
++	pci_dev_put(*igd);
++	pci_dev_put(*dis);
++	*igd = NULL;
++	*dis = NULL;
++	return false;
+ }
+ 
+ static void gmux_force_igd_rollback(struct apple_gmux_data *gmux_data)
+ {
++	u8 display, ddc;
++
+ 	if (!gmux_data->force_igd_active)
+ 		return;
+ 
+@@ -817,6 +850,16 @@
+ 		    gmux_data->force_igd_saved_display);
+ 	gmux_write8(gmux_data, GMUX_PORT_SWITCH_DDC,
+ 		    gmux_data->force_igd_saved_ddc);
++	display = gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY);
++	ddc = gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC);
++	if (display != gmux_data->force_igd_saved_display ||
++	    ddc != gmux_data->force_igd_saved_ddc)
++		pr_err("force_igd: rollback readback mismatch; expected display=0x%02x DDC=0x%02x, got display=0x%02x DDC=0x%02x\n",
++		       gmux_data->force_igd_saved_display,
++		       gmux_data->force_igd_saved_ddc, display, ddc);
++	else
++		pr_debug("force_igd: rollback readback confirmed display=0x%02x DDC=0x%02x\n",
++			 display, ddc);
+ 	vga_set_default_device(gmux_data->force_igd_saved_default);
+ 	pci_dev_put(gmux_data->force_igd_saved_default);
+ 	gmux_data->force_igd_saved_default = NULL;
+@@ -896,21 +939,30 @@
+ 		} else if (type != APPLE_GMUX_TYPE_INDEXED) {
+ 			pr_warn("force_igd ignored: this experiment requires indexed GMUX\n");
+ 		} else {
++			u8 display, ddc;
++
+ 			gmux_data->force_igd_saved_display =
+ 				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY);
+ 			gmux_data->force_igd_saved_ddc =
  				gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC);
  			gmux_data->force_igd_saved_default =
  				pci_dev_get(vga_default_device());
 +			pr_info("force_igd: current default VGA is %s; routing internal panel to Intel\n",
-+					vga_default_device() == dis ? "Radeon" : "other");
++				vga_default_device() == dis ? "Radeon" : "other");
  			gmux_data->force_igd_active = true;
  			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DDC, 1);
  			gmux_write8(gmux_data, GMUX_PORT_SWITCH_DISPLAY, 2);
-@@ -911,6 +913,9 @@
+-			if (gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY) != 2 ||
+-			    gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC) != 1) {
+-				pr_err("force_igd: GMUX route readback failed; restoring prior routing\n");
++			display = gmux_read8(gmux_data, GMUX_PORT_SWITCH_DISPLAY);
++			ddc = gmux_read8(gmux_data, GMUX_PORT_SWITCH_DDC);
++			if (display != 2 || ddc != 1) {
++				pr_err("force_igd: GMUX route readback failed; expected display=0x02 DDC=0x01, got display=0x%02x DDC=0x%02x; restoring prior routing\n",
++				       display, ddc);
  				gmux_force_igd_rollback(gmux_data);
  			} else {
  				vga_set_default_device(igd);
