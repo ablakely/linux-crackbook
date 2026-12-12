@@ -17,9 +17,21 @@ if [[ -d "$root/build/rust-root/usr/bin" ]]; then
 fi
 cd "$root"
 makepkg_args=(--force --nodeps)
+cleanbuild=0
 if [[ ${CLEANBUILD:-0} == 1 || ! -f "$BUILDDIR/linux-crackbook/src/linux-6.18.67/.config" ]]; then
   makepkg_args+=(--cleanbuild)
+  cleanbuild=1
 else
+  "$root/scripts/compare-compiled-source.sh"
+  "$root/scripts/build-fingerprint.sh" verify "$BUILDDIR/linux-crackbook/src/linux-6.18.67"
   makepkg_args+=(--noextract)
 fi
+if [[ ${NO_BUILD:-0} == 1 && $cleanbuild == 1 ]]; then
+  echo 'NO_BUILD requires an existing verified prepared build tree; refusing clean build packaging.' >&2
+  exit 1
+fi
 makepkg "${makepkg_args[@]}" -p PKGBUILD 2>&1 | tee -a "$root/build/package-build.log"
+if [[ ${NO_BUILD:-0} != 1 ]]; then
+  "$root/scripts/compare-compiled-source.sh"
+  "$root/scripts/build-fingerprint.sh" record "$BUILDDIR/linux-crackbook/src/linux-6.18.67"
+fi

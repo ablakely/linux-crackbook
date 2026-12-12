@@ -99,8 +99,13 @@ build() {
   cd $_srcname
 
   if [[ ${CRACKBOOK_SKIP_BUILD:-0} == 1 ]]; then
+    "$startdir/scripts/build-fingerprint.sh" verify "$PWD"
     echo "Skipping compilation; packaging the existing build tree."
     return 0
+  fi
+
+  if [[ -f .config && -s vmlinux ]]; then
+    "$startdir/scripts/build-fingerprint.sh" verify "$PWD"
   fi
 
   make all

@@ -15,8 +15,9 @@ Use THICCpad or another build host. Verify resource availability first, then run
 ```bash
 SRCDEST="$PWD/dist" makepkg --verifysource -p PKGBUILD
 sha256sum --check docs/source-manifest.sha256
-scripts/validate-source.sh /path/to/linux-6.18.67
+scripts/compare-compiled-source.sh
 scripts/build-packages.sh
+scripts/inspect-packages.sh
 ```
 
-The build helper uses four jobs by default and writes its log under ignored `build/package-build.log`. It does not install packages. See `docs/qualification.md` for package inspection and validation stages. Keep stock `linux-lts` and its recovery initramfs intact; do not install, activate, or boot the experimental kernel as part of Phase 1.
+The build helper uses four jobs by default, reuses an existing tree only when its source/config/build fingerprint matches, and writes its log under ignored `build/package-build.log`. `NO_BUILD=1 scripts/build-packages.sh` packages an existing verified build without compiling; it fails closed if the fingerprint is absent or stale. These commands do not install packages. See `docs/qualification.md` for qualification stages. Keep stock `linux-lts` and its recovery initramfs intact; do not install, activate, or boot the experimental kernel as part of Phase 1.

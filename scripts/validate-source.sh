@@ -29,19 +29,19 @@ done
 work="$root/build/patch-validation"
 rm -rf -- "$work"
 mkdir -p "$work"
-for path in drivers/gpu/drm/i915/display/intel_ddi.c \
-            drivers/gpu/drm/i915/display/intel_quirks.c \
-            drivers/gpu/drm/i915/display/intel_quirks.h \
-            drivers/platform/x86/apple-gmux.c \
-            drivers/pci/vgaarb.c \
-            drivers/gpu/drm/amd/amdgpu/amdgpu_device.c \
-            kernel/fork.c; do
+mapfile -t paths < <(
+  for patch in "${series[@]}"; do
+    sed -n 's#^+++ b/##p' "$root/$patch"
+  done | sort -u
+)
+for path in "${paths[@]}"; do
+  [[ -f "$src/$path" ]] || { echo "baseline tree is incomplete; required source file missing: $src/$path" >&2; exit 2; }
   mkdir -p "$work/$(dirname "$path")"
   cp "$src/$path" "$work/$path"
 done
 for patch in "${series[@]}"; do
   echo "Applying $patch"
-  git -C "$work" apply --check "$root/$patch"
-  git -C "$work" apply "$root/$patch"
+  patch --batch --dry-run -Np1 -d "$work" < "$root/$patch"
+  patch --batch -Np1 -d "$work" < "$root/$patch"
 done
 echo "Ordered patch series applied cumulatively to disposable tree: $work"

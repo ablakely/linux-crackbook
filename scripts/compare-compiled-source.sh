@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+baseline=${1:-$root/build/pristine-full}
+compiled=${2:-$root/build/linux-crackbook/src/linux-6.18.67}
+if [[ ! -f "$baseline/Makefile" ]]; then
+  (
+    cd "$root"
+    sha256sum --check docs/source-manifest.sha256 >/dev/null
+  )
+  mkdir -p "$baseline"
+  tar -xf "$root/dist/linux-6.18.67.tar.xz" -C "$baseline" --strip-components=1
+fi
+"$root/scripts/validate-source.sh" "$baseline"
+series=(
+  0001-add-sysctl-to-allow-disabling-unprivileged-CLONE_NEW.patch
+  0002-drm-amdgpu-avoid-memory-allocation-in-the-critical-c.patch
+  0003-drm-amdgpu-use-GFP_ATOMIC-instead-of-NOWAIT-in-the-c.patch
+  patches/0001-i915-macbookpro11-5-ddi-a-four-lanes.patch
+  patches/0002-apple-gmux-indexed-igd-routing.patch
+  patches/0003-apple-gmux-routing-diagnostics.patch
+)
+mapfile -t paths < <(
+  for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u
+)
+for path in "${paths[@]}"; do
+  cmp "$root/build/patch-validation/$path" "$compiled/$path"
+done
+printf 'All %d patched source files match the compiled tree.\n' "${#paths[@]}"
