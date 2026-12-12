@@ -203,10 +203,11 @@ Adapt indexed GMUX runtime-PM safeguards to the pre-T2 driver. Shared register a
  
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_mst_types.c
 +++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_mst_types.c
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
   */
  
  #include <linux/vmalloc.h>
++#include <linux/apple-gmux.h>
 +#include <linux/pm_runtime.h>
  #include <drm/display/drm_dp_helper.h>
  #include <drm/display/drm_dp_mst_helper.h>
