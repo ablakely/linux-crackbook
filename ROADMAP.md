@@ -21,7 +21,7 @@
 
 Physical hardware qualification is not part of this completed software phase and has not been performed. Do not install or activate these packages as part of Phase 1.
 
-## Phase 2 corrective candidate — software gates complete; physical Intel routing remains unqualified
+## Phase 2 corrective candidate — complete, physical graphics qualified
 
 - [x] Record owner-supplied Radeon-control and Intel-experimental boot results, including verified DMI/PCI/subsystem identities.
 - [x] Confirm pinned Linux values: `PCI_VENDOR_ID_ATI=0x1002`, `PCI_VENDOR_ID_AMD=0x1022`.
@@ -33,13 +33,25 @@ Physical hardware qualification is not part of this completed software phase and
 - [x] Inspect the generated packages, module parameter/readback strings, release vermagic, kernel image, headers tooling, staging equivalence, and stock-package path ownership.
 - [x] Publish updated evidence, hashes, and final Phase 2 corrective candidate.
 
-Phase 2 physical result so far: Radeon control boot passed. The Intel route was not attempted because the prior package rejected Radeon vendor `0x1002` while checking against AMD `0x1022`; the corrected route and Intel eDP/AUX remain to be tested.
+Phase 2 physical result: the owner qualified the corrected Intel route, native Retina panel, Intel desktop, AMDGPU acceleration, and Radeon PRIME offload on CrackBook. Detailed evidence and the framebuffer-console workaround are in `docs/hardware-evidence.md`. This qualification applies to pkgrel 2 graphics behavior only; it does not qualify runtime PM.
+
+## Phase 3 boot tooling and runtime PM source investigation — in progress
+
+- [x] Record owner-supplied Intel/eDP, framebuffer-console and PRIME benchmark results; preserve revision 2 as the working hybrid baseline.
+- [x] Add a deterministic GRUB additive-entry generator for Intel hybrid and Radeon fallback boots; it only writes to stdout and never edits boot files.
+- [x] Add regression coverage for deterministic output, both modes, fixed safety arguments, and malformed/injection inputs.
+- [x] Review sysfb, simpledrm, fbcon unregister/register behavior in exact Linux 6.18.67 source and document a generic upstream-fix direction; keep the hardware-qualified `initcall_blacklist=sysfb_init` boot workaround.
+- [x] Review exact AMDGPU auto-runtime-PM gates, switcheroo PM domain, indexed GMUX power callback, PCI IDs/ASIC compatibility, and the November 2026 reference series.
+- [x] Record read-only runtime-PM observations. Source maps `1002:6821` to Verde and the Verde BACO callback returns 0; absent ATPX plus enabled PCIe hotplug makes ACPI `_PR3` the remaining auto-PM gate, pending direct confirmation.
+- [ ] On CrackBook, collect read-only `_PR3`/`has_pr3`, PCI hierarchy/configuration and audio dependency evidence; do not change runtime controls.
+- [ ] Prepare a separately reviewable, opt-in, exact-model/indexed-GMUX runtime-PM design only after all source dependencies and error/rollback semantics are resolved. No runtime PM implementation is enabled in this candidate.
+- [ ] Later, under separate hardware authorization, qualify one-time warm/cold hybrid boots, preserved stock recovery, SSH recovery, then staged runtime suspend/wake.
+
+Phase 3 scope in this checkpoint is documentation, additive boot tooling, and source review. No kernel runtime-PM patches, package build, installation, EFI/GRUB deployment, or GPU power transition was performed.
 
 ## Future phases
 
-2. Qualify Intel eDP and native Retina output.
-3. Qualify Intel-driven desktop with AMDGPU loaded and PRIME offloading.
-4. Qualify safe Radeon runtime suspend, power-off, and wake.
+4. Qualify safe Radeon runtime suspend, power-off, and wake after source and recovery gates.
 5. Qualify system suspend/resume and battery optimization.
 6. Evaluate generally useful fixes for upstream submission.
 

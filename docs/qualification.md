@@ -37,7 +37,7 @@ Create an independent initramfs only as a later preparation gate, naming the `li
 
 ## Future hardware qualification
 
-Before any physical test, qualify SSH recovery from another host and preserve a known-good stock boot path. Collect PCI devices by address, kernel command line, `dmesg`, `lspci -nnk`, switcheroo state, and connector/link state. No hardware qualification is recorded yet.
+Before any new physical test, qualify SSH recovery from another host and preserve a known-good stock boot path. Owner-supplied pkgrel 2 Radeon-control and Intel/hybrid graphics qualification is recorded in `hardware-evidence.md`. Runtime PM remains unqualified and has not been activated.
 
 ## Phase 2 corrective candidate
 
@@ -54,4 +54,14 @@ Packages were generated on THICCpad without installation. The fingerprint from t
 
 Phase 2 patch hashes: GMUX indexed routing `f74b8fed08bf8afa94e84e425b7b3a5b4c2d1ed0629f54f4ff87ad919614ce55`; GMUX diagnostics `f39d4813ef97534f0aca50db6f7169618769f5bc2b048bb31fc1ecbf139ec088`. The final completed-build fingerprint file SHA-256 is `33ad6df9e8e07c28981f5b61baa3d4c9e89a9a42c76d30f7a6d6d055901d19ae`. All pinned input hashes are recorded in `docs/source-manifest.sha256`. The Phase 2 package-only process observed 92°C peak CPU temperature during module compression; it cooled below 70°C afterward. Hardware compile and packaging do not qualify Intel routing.
 
-Physical qualification remains outstanding for the corrected guard: the owner-supplied Intel experimental boot used the prior buggy package and therefore never attempted the GMUX Intel route. Intel eDP AUX communication, Retina output under Intel, and all later phases remain unqualified. The Radeon control boot evidence is preserved in `docs/hardware-evidence.md`. No install, activation, firmware/EFI change, Radeon power-off, or runtime PM operation was performed.
+The earlier Phase 2 paragraph above is historical and superseded by the owner's successful corrected Intel/hybrid test documented in `hardware-evidence.md`. That result qualifies pkgrel 2 graphics only. No runtime PM operation was performed.
+
+## Phase 3 software qualification
+
+`scripts/gen-grub-hybrid-entries.sh` is an output-only helper for two additive entries. Its regression test checks repeatable output, hybrid and Radeon parameter variants, expected UUID handling, injection rejection, invalid UUID rejection, and path traversal rejection. The script never writes a bootloader configuration or invokes GRUB tools.
+
+The pinned Linux 6.18.67 source review found fbcon's framebuffer unregister/rebind handling and documents a generic fbcon rebind direction. The physical `initcall_blacklist=sysfb_init` workaround is owner-qualified. No kernel framebuffer fix was implemented or compiled.
+
+The source review found AMDGPU runtime-PM detection falls through to unavailable when ATPX is not usable, PCI `_PR3` is absent, and BACO is unsupported. PCI `1002:6821` maps to Verde, whose SI BACO callback returns zero; `CONFIG_HOTPLUG_PCI_PCIE=y`. Therefore `_PR3` is the remaining automatic mode gate, inferred absent but not yet confirmed by direct CrackBook ACPI/driver evidence. No runtime PM patch, package build, installation, or power transition is part of this checkpoint.
+
+The November 14 2026 GMUX runtime proposal is pinned by complete thread URL, Message-ID, and archive SHA-256 in `upstream-references.md`. Its T2-only power/PCI changes and review-thread concerns (including HDAU-coupled PCI state handling) require further compatibility work; its DMI list does not include MacBookPro11,5. See `runtime-pm-analysis.md` for staged design and safety gates.

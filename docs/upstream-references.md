@@ -26,3 +26,13 @@ The referenced T2 patch changes four areas: AMDGPU probe deferral, VGA switchero
 The local change requires exact DMI `Apple Inc.` / `MacBookPro11,5` and exact PCI domain/bus/devfn and vendor/device checks for Intel `8086:0d26` at `0000:00:02.0` and AMD `1002:6821` at `0000:01:00.0`. It leaves behavior untouched unless `force_igd` is true. It routes display/DDC and updates VGA default ownership. Probe ordering still depends on loading GMUX before display drivers in the initramfs. Changing the route alone may not make AUX work because panel power sequencing and firmware eDP initialization can also be required.
 
 Other references: https://github.com/bbatchelder/macbookpro11-5-intel-efi and https://www.kernel.org/doc/html/latest/gpu/vga-switcheroo.html . EFI material is reference only; this project makes no EFI or firmware changes.
+
+## Apple GMUX runtime PM proposal (November 2026)
+
+- Series cover: [LKML message](https://lkml.iu.edu/2611.1/22164.html), Message-ID `<20261114160731.3756-1-atharvatiwarilinuxdev@gmail.com>`.
+- Complete thread, including all 12 patches and review replies: [lore thread archive](https://lore-kernel.gnuweeb.org/dri-devel/20261114160731.3756-1-atharvatiwarilinuxdev@gmail.com/T/).
+- Runtime architecture patch: [08/12](https://lists.openwall.net/linux-kernel/2026/11/14/1324), Message-ID `<20261114160731.3756-9-atharvatiwarilinuxdev@gmail.com>`.
+- Related safety patches: 09/12 guards register accesses while GMUX power is off; 10/12 refuses inactive DP AUX; 11/12 suppresses AC/DC notifications while suspended; 12/12 skips panel power savings without a panel. They are in the complete thread.
+- Thread archive SHA-256: `7dc54a3f523c2670245ea369fa97e0ea77245f8cb97dc7612f05c1a2d641134c` (217,696 bytes, fetched 2026-12-12). Cover message raw SHA-256: `bdaf420887579eebaff81d443a974147ccd79d6dcbfb75547c4b2fd7f5fa8f19` (9,815 bytes). Copies remain only in ignored `build/phase3-source-review/`, not repository history.
+- The series is an email proposal, not a Git commit. It targets/tested T2 MacBookPro15,1/15,3/16,1/16,4 and excludes MacBookPro11,5. The thread includes review replies raising MMIO path failure/state-save concerns, including coupling GPU PCI state save to HDAU lookup. Treat the series as architectural reference, not a qualified patch stack; inspect the complete thread before any adaptation and preserve all original attribution/sign-offs/license notices.
+- Exact Linux 6.18.67 source review identifies CrackBook PCI `1002:6821` as `CHIP_VERDE`; `si_asic_supports_baco()` returns 0. The Arch config enables PCIe hotplug. Given owner evidence of no ATPX, the remaining automatic AMDGPU runtime-PM gate is `_PR3`/`has_pr3`, which needs read-only confirmation from CrackBook diagnostics.
