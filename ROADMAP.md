@@ -44,7 +44,7 @@ Phase 2 physical result: the owner qualified the corrected Intel route, native R
 - [x] Review exact AMDGPU auto-runtime-PM gates, switcheroo PM domain, indexed GMUX power callback, PCI IDs/ASIC compatibility, and the November 2026 reference series.
 - [x] Confirm `_PR3` absence in the supplied ACPI tables and capture the AMDGPU audio-function supplier/consumer device link.
 - [x] Fix GRUB generator newline/CR handling, rejected override/conflicting PM arguments, path traversal regression case, and preserve custom root/kernel arguments.
-- [ ] Implement checked indexed GMUX power transactions and error propagation through VGA switcheroo, with deterministic recovery after each failure point.
+- [ ] Implement checked indexed GMUX power transactions and error propagation through VGA switcheroo, with deterministic recovery after each failure point. The current switcheroo PM wrapper ignores route and power callback errors; GMUX indexed transactions also discard ready/completion timeout results. Require an ON recovery plus completion before any GPU resume after an OFF failure.
 - [ ] Implement exact-model, default-disabled AMDGPU GMUX runtime PM with PCI config restore and powered-off access guards.
 - [ ] Add KUnit fault injection for route/power timeout, rollback, identity rejection, PCI restoration, powered-off register access, audio dependency, and PRIME wake.
 - [x] Record read-only runtime-PM observations. Source maps `1002:6821` to Verde and the Verde BACO callback returns 0; the captured DSDT/SSDT namespace has no `_PR3` on `PEG0`, making source-derived AMDGPU `has_pr3=false`.
@@ -68,5 +68,7 @@ Phase 3 scope in this checkpoint is documentation, additive boot tooling, and so
 - Signed stable and candidate package repositories.
 - FaceTime HD camera integration research and driver qualification.
 - Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
+- Qualify external display hotplug and system suspend/resume with both GPUs available.
+- Investigate SMC battery charge-limit capability after stable power-management qualification.
 
 Runtime PM remains outside the completed Phase 1 baseline and unqualified on hardware.

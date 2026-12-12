@@ -58,7 +58,7 @@ The earlier Phase 2 paragraph above is historical and superseded by the owner's 
 
 ## Phase 3 software qualification
 
-`scripts/gen-grub-hybrid-entries.sh` is an output-only helper for two additive entries. Its regression test checks repeatable output, hybrid and Radeon parameter variants, UUID handling, newline/CR and injection rejection, runtime-PM/unsafe override rejection, duplicate/missing root rejection, valid-UUID traversal rejection, and preservation of ordinary owner kernel arguments. The script never writes a bootloader configuration or invokes GRUB tools. The current THICCpad `/etc/grub.d/40_custom` is the stock empty template; CrackBook's protected `/boot/grub/grub.cfg` was not read or changed. The generator's additive output leaves any existing custom entries intact.
+`scripts/gen-grub-hybrid-entries.sh` is an output-only helper for two additive entries. Its regression test checks repeatable output, hybrid and Radeon parameter variants, UUID handling, newline/CR and injection rejection, runtime-PM/unsafe override rejection, duplicate/missing root rejection, valid-UUID traversal rejection, and preservation of ordinary owner kernel arguments. The script never writes a bootloader configuration or invokes GRUB tools. The current THICCpad `/etc/grub.d/40_custom` is the stock empty template. CrackBook's `/boot/grub/grub.cfg` was not read or changed. The generator's additive output leaves any existing custom entries intact.
 
 The pinned Linux 6.18.67 source review found fbcon's framebuffer unregister/rebind handling and documents a generic fbcon rebind direction. The physical `initcall_blacklist=sysfb_init` workaround is owner-qualified. No kernel framebuffer fix was implemented or compiled.
 
