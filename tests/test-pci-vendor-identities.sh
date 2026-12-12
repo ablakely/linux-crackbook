@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-source_tree=${1:-$root/build/pristine-full}
+source_tree=${1:-$root/build/runtimepm-pristine}
 header="$source_tree/include/linux/pci_ids.h"
 [[ -f "$header" ]] || { echo "pinned kernel pci_ids.h not found: $header" >&2; exit 2; }
 tmp=$(mktemp -d "$root/build/pci-vendor-identities.XXXXXX")

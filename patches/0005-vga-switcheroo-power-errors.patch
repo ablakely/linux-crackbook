@@ -1,0 +1,122 @@
+--- a/drivers/gpu/vga/vga_switcheroo.c
++++ b/drivers/gpu/vga/vga_switcheroo.c
+@@ -40,6 +40,7 @@
+ #include <linux/pci.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_runtime.h>
++#include <linux/apple-gmux.h>
+ #include <linux/seq_file.h>
+ #include <linux/uaccess.h>
+ #include <linux/vgaarb.h>
+@@ -991,29 +992,29 @@
+  * cf. https://bugs.freedesktop.org/show_bug.cgi?id=75917
+  */
+ 
+-static void vga_switcheroo_power_switch(struct pci_dev *pdev,
+-					enum vga_switcheroo_state state)
++static int vga_switcheroo_power_switch(struct pci_dev *pdev,
++				      enum vga_switcheroo_state state)
+ {
+ 	struct vga_switcheroo_client *client;
+ 
+ 	if (!vgasr_priv.handler->power_state)
+-		return;
++		return 0;
+ 
+ 	client = find_client_from_pci(&vgasr_priv.clients, pdev);
+ 	if (!client)
+-		return;
++		return -ENODEV;
+ 
+ 	if (!client->driver_power_control)
+-		return;
++		return 0;
+ 
+-	vgasr_priv.handler->power_state(client->id, state);
++	return vgasr_priv.handler->power_state(client->id, state);
+ }
+ 
+ /* switcheroo power domain */
+ static int vga_switcheroo_runtime_suspend(struct device *dev)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+-	int ret;
++	int ret, recovery_ret, resume_ret;
+ 
+ 	ret = dev->bus->pm->runtime_suspend(dev);
+ 	if (ret)
+@@ -1021,22 +1022,60 @@
+ 	mutex_lock(&vgasr_mutex);
+ 	if (vgasr_priv.handler->switchto) {
+ 		mutex_lock(&vgasr_priv.mux_hw_lock);
+-		vgasr_priv.handler->switchto(VGA_SWITCHEROO_IGD);
++		ret = vgasr_priv.handler->switchto(VGA_SWITCHEROO_IGD);
+ 		mutex_unlock(&vgasr_priv.mux_hw_lock);
++		if (ret)
++			goto recover_driver;
++	}
++	ret = vga_switcheroo_power_switch(pdev, VGA_SWITCHEROO_OFF);
++	if (ret) {
++		/* The GMUX driver attempts power-on recovery itself. Retry here
++		 * before resuming AMDGPU; never touch PCI/MMIO in an unknown state.
++		 */
++		recovery_ret = vga_switcheroo_power_switch(pdev, VGA_SWITCHEROO_ON);
++		if (recovery_ret) {
++			dev_err(dev,
++				"switcheroo power-off failed (%d), power-on recovery failed (%d); keeping driver suspended with GPU access blocked\n",
++				ret, recovery_ret);
++			mutex_unlock(&vgasr_mutex);
++			/* The driver callback succeeded and remains suspended. Return
++			 * success to keep PM core's state aligned with the driver; the
++			 * diagnostic makes clear that physical GPU power is unknown.
++			 * Resume will retry the checked power-on operation first.
++			 */
++			return 0;
++		}
++		goto recover_driver;
+ 	}
+ 	pci_bus_set_current_state(pdev->bus, PCI_D3cold);
+-	vga_switcheroo_power_switch(pdev, VGA_SWITCHEROO_OFF);
+ 	mutex_unlock(&vgasr_mutex);
+ 	return 0;
++
++recover_driver:
++	mutex_unlock(&vgasr_mutex);
++	resume_ret = dev->bus->pm->runtime_resume(dev);
++	if (resume_ret) {
++		dev_err(dev,
++			"switcheroo suspend rollback failed (%d); driver resume failed (%d), keeping driver suspended with GPU access blocked\n",
++			ret, resume_ret);
++		return 0;
++	}
++	return ret;
+ }
+ 
+ static int vga_switcheroo_runtime_resume(struct device *dev)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
++	int ret;
+ 
+ 	mutex_lock(&vgasr_mutex);
+-	vga_switcheroo_power_switch(pdev, VGA_SWITCHEROO_ON);
++	ret = vga_switcheroo_power_switch(pdev, VGA_SWITCHEROO_ON);
+ 	mutex_unlock(&vgasr_mutex);
++	if (ret)
++		return ret;
++	ret = apple_gmux_runtime_pm_pci_ready(pdev);
++	if (ret)
++		return ret;
+ 	pci_resume_bus(pdev->bus);
+ 	return dev->bus->pm->runtime_resume(dev);
+ }
+--- a/include/linux/vga_switcheroo.h
++++ b/include/linux/vga_switcheroo.h
+@@ -106,7 +106,7 @@
+  * 	Optional. Should return the previous DDC owner on success or a
+  * 	negative int on failure
+  * @power_state: cut or reinstate power of given client.
+- * 	Optional. The return value is ignored
++ * 	Optional. Return 0 on success or a negative errno on failure.
+  * @get_client_id: determine if given pci device is integrated or discrete GPU.
+  * 	Mandatory
+  *

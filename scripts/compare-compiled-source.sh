@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-baseline=${1:-$root/build/pristine-full}
+baseline=${1:-$root/build/runtimepm-pristine}
 compiled=${2:-$root/build/linux-crackbook/src/linux-6.18.67}
 if [[ ! -f "$baseline/Makefile" ]]; then
   (
@@ -19,6 +19,12 @@ series=(
   patches/0001-i915-macbookpro11-5-ddi-a-four-lanes.patch
   patches/0002-apple-gmux-indexed-igd-routing.patch
   patches/0003-apple-gmux-routing-diagnostics.patch
+  0004-apple-gmux-indexed-transactions.patch
+  0005-vga-switcheroo-power-errors.patch
+  0006-amdgpu-indexed-gmux-runtime-pm.patch
+  0007-apple-gmux-kunit-tests.patch
+  0008-amdgpu-gmux-off-access-guards.patch
+  0009-apple-gmux-access-guard-tests.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u

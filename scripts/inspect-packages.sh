@@ -18,7 +18,7 @@ bsdtar -xf "$kernel" -C "$inspection/kernel"
 bsdtar -xf "$headers" -C "$inspection/headers"
 diff -qr "$inspection/kernel/usr" "$root/build/linux-crackbook/pkg/linux-crackbook/usr"
 diff -qr "$inspection/headers/usr" "$root/build/linux-crackbook/pkg/linux-crackbook-headers/usr"
-release=6.18.67-2-crackbook
+release=6.18.67-3-crackbook
 kernel_tree="$inspection/kernel/usr/lib/modules/$release"
 headers_tree="$inspection/headers/usr/lib/modules/$release/build"
 [[ -f "$kernel_tree/vmlinuz" && -f "$kernel_tree/pkgbase" ]]
@@ -35,6 +35,9 @@ for module_path in drivers/platform/x86/apple-gmux.ko.zst drivers/gpu/drm/i915/i
   [[ -s "$packaged_module" ]] || { echo "required packaged module missing: $module_path" >&2; exit 1; }
   modinfo -F vermagic "$packaged_module" | grep -q "^$release "
 done
+amdgpu_module="$kernel_tree/kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko.zst"
+modinfo -F parm "$amdgpu_module" | tee "$inspection/amdgpu-params.txt" | grep -q '^gmux_runpm:'
+modinfo -F parm "$amdgpu_module" | grep -q '^runpm:'
 zstd -dc "$module" | strings > "$inspection/apple-gmux-strings.txt"
 grep -Fq 'GMUX route readback failed; expected display=' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'rollback readback confirmed display=' "$inspection/apple-gmux-strings.txt"
@@ -43,6 +46,12 @@ grep -Fq 'force_igd: current default VGA is' "$inspection/apple-gmux-strings.txt
 grep -Fq 'GMUX display=0x%02x DDC=0x%02x; Intel default VGA selected' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'force_igd_active' "$inspection/apple-gmux-strings.txt"
 grep -Fq 'force_igd_saved_display' "$inspection/apple-gmux-strings.txt"
+zstd -dc "$amdgpu_module" | strings > "$inspection/amdgpu-strings.txt"
+grep -Fq 'gmux_runpm' "$inspection/amdgpu-strings.txt"
+grep -Fq 'GMUX runtime PM refused:' "$inspection/amdgpu-strings.txt"
+grep -Fq 'GMUX PCI D3hot transition failed' "$inspection/amdgpu-strings.txt"
+grep -Fq 'GMUX rail-on acknowledged but PCI identity did not become ready' \
+  "$inspection/apple-gmux-strings.txt"
 cmp "$kernel_tree/vmlinuz" "$root/build/linux-crackbook/src/linux-6.18.67/arch/x86/boot/bzImage"
 for file in scripts/Makefile scripts/sign-file scripts/mod/modpost tools/objtool/objtool \
             include/generated/autoconf.h include/generated/utsrelease.h \

@@ -1,0 +1,935 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 4/9] platform/x86: check indexed GMUX transactions
+
+--- a/drivers/platform/x86/apple-gmux.c
++++ b/drivers/platform/x86/apple-gmux.c
+@@ -17,6 +17,7 @@
+ #include <linux/acpi.h>
+ #include <linux/pnp.h>
+ #include <linux/apple-gmux.h>
++#include "apple-gmux-power.h"
+ #include <linux/slab.h>
+ #include <linux/delay.h>
+ #include <linux/pci.h>
+@@ -63,7 +64,9 @@
+ 	unsigned long iostart;
+ 	unsigned long iolen;
+ 	const struct apple_gmux_config *config;
++	enum apple_gmux_type type;
+ 	struct mutex index_lock;
++	struct mutex power_lock;
+ 
+ 	struct backlight_device *bdev;
+ 
+@@ -74,8 +77,11 @@
+ 	enum vga_switcheroo_client_id switch_state_display;
+ 	enum vga_switcheroo_client_id switch_state_ddc;
+ 	enum vga_switcheroo_client_id switch_state_external;
+-	enum vga_switcheroo_state power_state;
++	enum apple_gmux_power_state power_state;
+ 	struct completion powerchange_done;
++	u8 version_major;
++	u8 version_minor;
++	u8 version_release;
+ 	bool force_igd_active;
+ 	u8 force_igd_saved_display;
+ 	u8 force_igd_saved_ddc;
+@@ -203,6 +209,53 @@
+ 	mutex_unlock(&gmux_data->index_lock);
+ }
+ 
++static int gmux_index_write8_checked_locked(struct apple_gmux_data *gmux_data,
++					    int port, u8 val)
++{
++	int ret = 0;
++
++	outb(val, gmux_data->iostart + GMUX_PORT_VALUE);
++	if (!gmux_index_wait_ready(gmux_data)) {
++		ret = -ETIMEDOUT;
++		goto out;
++	}
++	outb(port & 0xff, gmux_data->iostart + GMUX_PORT_WRITE);
++	if (!gmux_index_wait_complete(gmux_data))
++		ret = -ETIMEDOUT;
++out:
++	return ret;
++}
++
++static int gmux_index_read8_checked_locked(struct apple_gmux_data *gmux_data,
++					   int port, u8 *val)
++{
++	int ret = 0;
++
++	if (!gmux_index_wait_ready(gmux_data)) {
++		ret = -ETIMEDOUT;
++		goto out;
++	}
++	outb(port & 0xff, gmux_data->iostart + GMUX_PORT_READ);
++	if (!gmux_index_wait_complete(gmux_data)) {
++		ret = -ETIMEDOUT;
++		goto out;
++	}
++	*val = inb(gmux_data->iostart + GMUX_PORT_VALUE);
++out:
++	return ret;
++}
++
++static int gmux_index_read8_checked(struct apple_gmux_data *gmux_data,
++				    int port, u8 *val)
++{
++	int ret;
++
++	mutex_lock(&gmux_data->index_lock);
++	ret = gmux_index_read8_checked_locked(gmux_data, port, val);
++	mutex_unlock(&gmux_data->index_lock);
++	return ret;
++}
++
+ static u32 gmux_index_read32(struct apple_gmux_data *gmux_data, int port)
+ {
+ 	u32 val;
+@@ -479,8 +532,82 @@
+ 		gmux_write8(gmux_data, GMUX_PORT_SWITCH_EXTERNAL, 3);
+ }
+ 
++static int gmux_index_route_read(void *context, unsigned int route, u8 *value)
++{
++	struct apple_gmux_data *gmux_data = context;
++	static const u8 ports[APPLE_GMUX_ROUTE_COUNT] = {
++		GMUX_PORT_SWITCH_DDC,
++		GMUX_PORT_SWITCH_DISPLAY,
++		GMUX_PORT_SWITCH_EXTERNAL,
++	};
++
++	return gmux_index_read8_checked_locked(gmux_data, ports[route], value);
++}
++
++static int gmux_index_route_write(void *context, unsigned int route, u8 value)
++{
++	struct apple_gmux_data *gmux_data = context;
++	static const u8 ports[APPLE_GMUX_ROUTE_COUNT] = {
++		GMUX_PORT_SWITCH_DDC,
++		GMUX_PORT_SWITCH_DISPLAY,
++		GMUX_PORT_SWITCH_EXTERNAL,
++	};
++
++	return gmux_index_write8_checked_locked(gmux_data, ports[route], value);
++}
++
++static const struct apple_gmux_route_ops gmux_index_route_ops = {
++	.read = gmux_index_route_read,
++	.write = gmux_index_route_write,
++};
++
+ static int gmux_switchto(enum vga_switcheroo_client_id id)
+ {
++	if (apple_gmux_data->type == APPLE_GMUX_TYPE_INDEXED) {
++		u8 target[APPLE_GMUX_ROUTE_COUNT] = {
++			id == VGA_SWITCHEROO_IGD ? 1 : 2,
++			id == VGA_SWITCHEROO_IGD ? 2 : 3,
++			id == VGA_SWITCHEROO_IGD ? 2 : 3,
++		};
++		u8 old[APPLE_GMUX_ROUTE_COUNT];
++		int rollback_error;
++		bool rollback_attempted;
++		int ret;
++
++		if (id != VGA_SWITCHEROO_IGD && id != VGA_SWITCHEROO_DIS)
++			return -EINVAL;
++		mutex_lock(&apple_gmux_data->index_lock);
++		if (!apple_gmux_data->external_switchable)
++			ret = gmux_index_route_read(apple_gmux_data, 2,
++						    &target[2]);
++		else
++			ret = 0;
++		if (!ret)
++			ret = apple_gmux_route_transaction(&gmux_index_route_ops,
++				apple_gmux_data, target, old, &rollback_error,
++				&rollback_attempted);
++		else {
++			rollback_error = 0;
++			rollback_attempted = false;
++		}
++		mutex_unlock(&apple_gmux_data->index_lock);
++		if (ret) {
++			pr_err("GMUX indexed route change to %s failed: %d; rollback %s (%d)\n",
++			       id == VGA_SWITCHEROO_IGD ? "IGD" : "DIS", ret,
++			       !rollback_attempted ? "not needed" :
++			       rollback_error ? "failed" : "verified",
++			       rollback_error);
++			return ret;
++		}
++		apple_gmux_data->switch_state_ddc = id;
++		apple_gmux_data->switch_state_display = id;
++		if (apple_gmux_data->external_switchable)
++			apple_gmux_data->switch_state_external = id;
++		pr_info("GMUX indexed routes switched to %s and verified\n",
++			id == VGA_SWITCHEROO_IGD ? "IGD" : "DIS");
++		return 0;
++	}
++
+ 	apple_gmux_data->switch_state_ddc = id;
+ 	apple_gmux_data->switch_state_display = id;
+ 	if (apple_gmux_data->external_switchable)
+@@ -518,28 +645,152 @@
+  * core voltage, VRAM and PCIe.
+  */
+ 
++static int gmux_index_clear_power_status(struct apple_gmux_data *gmux_data);
++
++static int gmux_index_power_clear_status(void *context)
++{
++	return gmux_index_clear_power_status(context);
++}
++
++static int gmux_index_power_issue(void *context, bool on)
++{
++	struct apple_gmux_data *gmux_data = context;
++	int ret;
++
++	/* clear_status holds index_lock through this two-command transaction. */
++	lockdep_assert_held(&gmux_data->index_lock);
++	ret = gmux_index_write8_checked_locked(gmux_data,
++					       GMUX_PORT_DISCRETE_POWER, 1);
++	if (!ret)
++		ret = gmux_index_write8_checked_locked(gmux_data,
++							GMUX_PORT_DISCRETE_POWER,
++							on ? 3 : 0);
++	mutex_unlock(&gmux_data->index_lock);
++	return ret;
++}
++
++static int gmux_index_wait_power_ack(struct apple_gmux_data *gmux_data,
++				     bool interruptible)
++{
++	long ret;
++
++	if (interruptible) {
++		ret = wait_for_completion_interruptible_timeout(
++			&gmux_data->powerchange_done, msecs_to_jiffies(200));
++		if (ret < 0)
++			return ret;
++	} else {
++		ret = wait_for_completion_timeout(&gmux_data->powerchange_done,
++						 msecs_to_jiffies(200));
++	}
++	if (!ret)
++		return -ETIMEDOUT;
++	return 0;
++}
++
++static int gmux_index_clear_power_status(struct apple_gmux_data *gmux_data)
++{
++	u8 status;
++	int ret;
++
++	mutex_lock(&gmux_data->index_lock);
++	/* Never let a completion from a previous transaction satisfy this one.
++	 * The indexed notify handler completes while holding the same lock.
++	 */
++	reinit_completion(&gmux_data->powerchange_done);
++	ret = gmux_index_read8_checked_locked(gmux_data,
++					      GMUX_PORT_INTERRUPT_STATUS,
++					      &status);
++	if (!ret)
++		ret = gmux_index_write8_checked_locked(gmux_data,
++							GMUX_PORT_INTERRUPT_STATUS,
++							status);
++	/* On success this deliberately leaves index_lock held. The transition
++	 * helper immediately calls issue(), which serializes both power writes
++	 * against the indexed notify handler before releasing the lock.
++	 */
++	if (ret)
++		mutex_unlock(&gmux_data->index_lock);
++	return ret;
++}
++
++static int gmux_index_power_wait_ack(void *context, bool interruptible)
++{
++	return gmux_index_wait_power_ack(context, interruptible);
++}
++
++static const struct apple_gmux_power_ops gmux_index_power_ops = {
++	.clear_status = gmux_index_power_clear_status,
++	.issue = gmux_index_power_issue,
++	.wait_ack = gmux_index_power_wait_ack,
++};
++
++static int gmux_set_discrete_state_indexed(struct apple_gmux_data *gmux_data,
++					   enum vga_switcheroo_state state)
++{
++	int ret, recovery_ret;
++	bool recovery_attempted;
++	enum apple_gmux_power_state old_state;
++	bool on = state == VGA_SWITCHEROO_ON;
++
++	mutex_lock(&gmux_data->power_lock);
++	old_state = gmux_data->power_state;
++	if (gmux_data->gpe < 0 &&
++	    !(on && gmux_data->power_state == APPLE_GMUX_STATE_ON_ACK)) {
++		pr_err("GMUX %s transition refused: no completion GPE is available\n",
++		       on ? "on" : "off");
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++	ret = apple_gmux_power_transition(&gmux_data->power_state, on,
++					  &gmux_index_power_ops, gmux_data,
++					  &recovery_ret, &recovery_attempted);
++	if (!ret)
++		goto out;
++	if (recovery_attempted && !recovery_ret) {
++		pr_warn("GMUX %s transition failed (%d); power-on recovery acknowledged\n",
++			on ? "on" : "off", ret);
++	} else if (recovery_attempted) {
++		pr_err("GMUX %s transition failed (%d); power-on recovery failed (%d), state unknown\n",
++		       on ? "on" : "off", ret,
++		       recovery_ret);
++	} else {
++		if (ret == -EAGAIN && old_state != APPLE_GMUX_STATE_ON_OBSERVED &&
++		    old_state != APPLE_GMUX_STATE_ON_ACK)
++			pr_err("GMUX %s transition refused from uncertain state %u (%d)\n",
++			       on ? "on" : "off", old_state, ret);
++		else
++			pr_err("GMUX %s transition was not issued because status clearing failed (%d); state retained\n",
++			       on ? "on" : "off", ret);
++	}
++out:
++	mutex_unlock(&gmux_data->power_lock);
++	return ret;
++}
++
+ static int gmux_set_discrete_state(struct apple_gmux_data *gmux_data,
+ 				   enum vga_switcheroo_state state)
+ {
++	if (gmux_data->type == APPLE_GMUX_TYPE_INDEXED)
++		return gmux_set_discrete_state_indexed(gmux_data, state);
++
++	/* Keep the legacy PIO/MMIO behavior unchanged until their transactions
++	 * have independently checked completion semantics.
++	 */
+ 	reinit_completion(&gmux_data->powerchange_done);
+-
+ 	if (state == VGA_SWITCHEROO_ON) {
+ 		gmux_write8(gmux_data, GMUX_PORT_DISCRETE_POWER, 1);
+ 		gmux_write8(gmux_data, GMUX_PORT_DISCRETE_POWER, 3);
+-		pr_debug("Discrete card powered up\n");
+ 	} else {
+ 		gmux_write8(gmux_data, GMUX_PORT_DISCRETE_POWER, 1);
+ 		gmux_write8(gmux_data, GMUX_PORT_DISCRETE_POWER, 0);
+-		pr_debug("Discrete card powered down\n");
+-	}
+-
+-	gmux_data->power_state = state;
+-
++	}
++	gmux_data->power_state = state == VGA_SWITCHEROO_ON ?
++		APPLE_GMUX_STATE_ON_ACK : APPLE_GMUX_STATE_OFF_ACK;
+ 	if (gmux_data->gpe >= 0 &&
+ 	    !wait_for_completion_interruptible_timeout(&gmux_data->powerchange_done,
+ 						       msecs_to_jiffies(200)))
+ 		pr_warn("Timeout waiting for gmux switch to complete\n");
+-
+ 	return 0;
+ }
+ 
+@@ -671,11 +922,46 @@
+ 		acpi_execute_simple_method(gmux_data->dhandle, "GMSP", 0);
+ }
+ 
++static int gmux_index_get_clear_interrupt_status(
++		struct apple_gmux_data *gmux_data, u8 *status)
++{
++	int ret;
++
++	mutex_lock(&gmux_data->index_lock);
++	ret = gmux_index_read8_checked_locked(gmux_data,
++					      GMUX_PORT_INTERRUPT_STATUS,
++					      status);
++	if (!ret)
++		ret = gmux_index_write8_checked_locked(gmux_data,
++							GMUX_PORT_INTERRUPT_STATUS,
++							*status);
++	/* Serialize status consumption and completion against transaction reset. */
++	if (!ret && (*status & GMUX_INTERRUPT_STATUS_POWER))
++		complete(&gmux_data->powerchange_done);
++	mutex_unlock(&gmux_data->index_lock);
++	return ret;
++}
++
+ static void gmux_notify_handler(acpi_handle device, u32 value, void *context)
+ {
+ 	u8 status;
++	int ret;
+ 	struct pnp_dev *pnp = (struct pnp_dev *)context;
+ 	struct apple_gmux_data *gmux_data = pnp_get_drvdata(pnp);
++
++	if (gmux_data->type == APPLE_GMUX_TYPE_INDEXED) {
++		gmux_disable_interrupts(gmux_data);
++		ret = gmux_index_get_clear_interrupt_status(gmux_data, &status);
++		gmux_enable_interrupts(gmux_data);
++		if (ret) {
++			dev_err(&pnp->dev,
++				"failed to read/clear indexed GMUX interrupt status (%d)\n",
++				ret);
++			return;
++		}
++		pr_debug("Notify handler called: status %d\n", status);
++		return;
++	}
+ 
+ 	status = gmux_interrupt_get_status(gmux_data);
+ 	gmux_disable_interrupts(gmux_data);
+@@ -778,8 +1064,8 @@
+ 
+ 	gmux_enable_interrupts(gmux_data);
+ 	gmux_write_switch_state(gmux_data);
+-	if (gmux_data->power_state == VGA_SWITCHEROO_OFF)
+-		gmux_set_discrete_state(gmux_data, gmux_data->power_state);
++	if (gmux_data->power_state == APPLE_GMUX_STATE_OFF_ACK)
++		gmux_set_discrete_state(gmux_data, VGA_SWITCHEROO_OFF);
+ 	return 0;
+ }
+ 
+@@ -838,6 +1124,206 @@
+ 	*dis = NULL;
+ 	return false;
+ }
++
++bool apple_gmux_runtime_pm_available(struct pci_dev *pdev)
++{
++	struct pci_dev *igd;
++	struct apple_gmux_pci_identity intel_id, radeon_id;
++	struct apple_gmux_runtime_topology topology;
++	bool eligible = false;
++	u8 display, ddc, external;
++
++	if (!apple_gmux_data || !pdev)
++		return false;
++	if (!apple_gmux_dmi_identity_matches(
++		    dmi_get_system_info(DMI_SYS_VENDOR),
++		    dmi_get_system_info(DMI_PRODUCT_NAME),
++		    dmi_get_system_info(DMI_BOARD_NAME))) {
++		dev_warn(&pdev->dev, "GMUX runtime PM refused: DMI identity mismatch\n");
++		return false;
++	}
++	radeon_id = (struct apple_gmux_pci_identity) {
++		.domain = pci_domain_nr(pdev->bus),
++		.bus = pdev->bus->number,
++		.slot = PCI_SLOT(pdev->devfn),
++		.function = PCI_FUNC(pdev->devfn),
++		.vendor = pdev->vendor,
++		.device = pdev->device,
++		.subsystem_vendor = pdev->subsystem_vendor,
++		.subsystem_device = pdev->subsystem_device,
++		.class = pdev->class,
++	};
++	if (!apple_gmux_radeon_identity_matches(&radeon_id)) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: Radeon PCI identity mismatch\n");
++		return false;
++	}
++	igd = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(2, 0));
++	if (!igd) {
++		dev_warn(&pdev->dev, "GMUX runtime PM refused: Intel GPU not found\n");
++		return false;
++	}
++	intel_id = (struct apple_gmux_pci_identity) {
++		.domain = pci_domain_nr(igd->bus),
++		.bus = igd->bus->number,
++		.slot = PCI_SLOT(igd->devfn),
++		.function = PCI_FUNC(igd->devfn),
++		.vendor = igd->vendor,
++		.device = igd->device,
++		.subsystem_vendor = igd->subsystem_vendor,
++		.subsystem_device = igd->subsystem_device,
++		.class = igd->class,
++	};
++	if (!apple_gmux_intel_identity_matches(&intel_id)) {
++		dev_warn(&pdev->dev, "GMUX runtime PM refused: Intel PCI identity mismatch\n");
++		goto out;
++	}
++	if (apple_gmux_data->type != APPLE_GMUX_TYPE_INDEXED ||
++	    apple_gmux_data->gpe < 0 ||
++	    apple_gmux_data->version_major != 4 ||
++	    apple_gmux_data->version_minor != 0 ||
++	    apple_gmux_data->version_release != 20) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: indexed GMUX 4.0.20 with GPE is required\n");
++		goto out;
++	}
++	if (!force_igd || !apple_gmux_data->force_igd_active ||
++	    vga_default_device() != igd) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: force_igd routing is not active\n");
++		goto out;
++	}
++	if (gmux_index_read8_checked(apple_gmux_data,
++				     GMUX_PORT_SWITCH_DISPLAY, &display) ||
++	    gmux_index_read8_checked(apple_gmux_data,
++				     GMUX_PORT_SWITCH_DDC, &ddc) ||
++	    gmux_index_read8_checked(apple_gmux_data,
++				     GMUX_PORT_SWITCH_EXTERNAL, &external)) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: indexed route read timed out\n");
++		goto out;
++	}
++	if (display != 2 || ddc != 1) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: internal display route is not IGD (display=0x%02x DDC=0x%02x)\n",
++			 display, ddc);
++		goto out;
++	}
++	/* External ports are physically routed to the Radeon on this model.
++	 * Until an Intel hotplug/wake path is qualified, require a switchable
++	 * GMUX topology with those ports already routed to Intel.
++	 */
++	if (!apple_gmux_data->external_switchable || external != 2) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: external display routing/wake is not qualified (external=0x%02x)\n",
++			 external);
++		goto out;
++	}
++	topology = (struct apple_gmux_runtime_topology) {
++		.indexed = apple_gmux_data->type == APPLE_GMUX_TYPE_INDEXED,
++		.gpe = apple_gmux_data->gpe >= 0,
++		.force_igd = force_igd && apple_gmux_data->force_igd_active,
++		.default_igd = vga_default_device() == igd,
++		.external_switchable = apple_gmux_data->external_switchable,
++		.version_major = apple_gmux_data->version_major,
++		.version_minor = apple_gmux_data->version_minor,
++		.version_release = apple_gmux_data->version_release,
++		.display = display,
++		.ddc = ddc,
++		.external = external,
++	};
++	if (!apple_gmux_runtime_topology_matches(&topology)) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: topology changed during eligibility check\n");
++		goto out;
++	}
++	/* AMDGPU has completed probe and is using this PCI function now. That is
++	 * enough to observe the rail as on. Only a GMUX completion can establish
++	 * ON_ACK after a later power command.
++	 */
++	mutex_lock(&apple_gmux_data->power_lock);
++	if (apple_gmux_data->power_state == APPLE_GMUX_STATE_UNKNOWN)
++		apple_gmux_data->power_state = APPLE_GMUX_STATE_ON_OBSERVED;
++	eligible = apple_gmux_data->power_state ==
++			   APPLE_GMUX_STATE_ON_OBSERVED ||
++		   apple_gmux_data->power_state == APPLE_GMUX_STATE_ON_ACK;
++	mutex_unlock(&apple_gmux_data->power_lock);
++	if (!eligible) {
++		dev_warn(&pdev->dev,
++			 "GMUX runtime PM refused: power state is not observed or acknowledged on\n");
++		goto out;
++	}
++	eligible = true;
++out:
++	pci_dev_put(igd);
++	return eligible;
++}
++EXPORT_SYMBOL_GPL(apple_gmux_runtime_pm_available);
++
++int apple_gmux_runtime_pm_pci_ready(struct pci_dev *pdev)
++{
++	struct apple_gmux_pci_identity radeon_id;
++	u16 vendor = 0xffff, device = 0xffff;
++	u16 subsystem_vendor = 0xffff, subsystem_device = 0xffff;
++	int i, ret = -ETIMEDOUT;
++
++	if (!pdev)
++		return -EINVAL;
++	if (!apple_gmux_dmi_identity_matches(
++		    dmi_get_system_info(DMI_SYS_VENDOR),
++		    dmi_get_system_info(DMI_PRODUCT_NAME),
++		    dmi_get_system_info(DMI_BOARD_NAME)))
++		return 0;
++	radeon_id = (struct apple_gmux_pci_identity) {
++		.domain = pci_domain_nr(pdev->bus),
++		.bus = pdev->bus->number,
++		.slot = PCI_SLOT(pdev->devfn),
++		.function = PCI_FUNC(pdev->devfn),
++		.vendor = pdev->vendor,
++		.device = pdev->device,
++		.subsystem_vendor = pdev->subsystem_vendor,
++		.subsystem_device = pdev->subsystem_device,
++		.class = pdev->class,
++	};
++	if (!apple_gmux_radeon_identity_matches(&radeon_id))
++		return 0;
++	if (!apple_gmux_runtime_pm_available(pdev))
++		return -EAGAIN;
++
++	mutex_lock(&apple_gmux_data->power_lock);
++	if (apple_gmux_data->power_state != APPLE_GMUX_STATE_ON_ACK) {
++		mutex_unlock(&apple_gmux_data->power_lock);
++		dev_err(&pdev->dev,
++			"GMUX PCI resume refused: rail-on completion is not acknowledged\n");
++		return -EAGAIN;
++	}
++	mutex_unlock(&apple_gmux_data->power_lock);
++
++	/* A GMUX completion only reports sequencer completion. Poll PCI config
++	 * until the live function responds with its exact identity before the
++	 * switcheroo PM domain asks PCI core to restore the device and bus.
++	 */
++	for (i = 0; i < 100; i++) {
++		ret = pci_read_config_word(pdev, PCI_VENDOR_ID, &vendor);
++		if (!ret)
++			ret = pci_read_config_word(pdev, PCI_DEVICE_ID, &device);
++		if (!ret)
++			ret = pci_read_config_word(pdev, PCI_SUBSYSTEM_VENDOR_ID,
++						   &subsystem_vendor);
++		if (!ret)
++			ret = pci_read_config_word(pdev, PCI_SUBSYSTEM_ID,
++						   &subsystem_device);
++		if (!ret && vendor == 0x1002 && device == 0x6821 &&
++		    subsystem_vendor == 0x106b && subsystem_device == 0x0149)
++			return 0;
++		usleep_range(10000, 15000);
++	}
++	dev_err(&pdev->dev,
++		"GMUX rail-on acknowledged but PCI identity did not become ready (ret=%d id=%04x:%04x subsystem=%04x:%04x)\n",
++		ret, vendor, device, subsystem_vendor, subsystem_device);
++	return ret ? ret : -ETIMEDOUT;
++}
++EXPORT_SYMBOL_GPL(apple_gmux_runtime_pm_pci_ready);
+ 
+ static void gmux_force_igd_rollback(struct apple_gmux_data *gmux_data)
+ {
+@@ -897,6 +1383,7 @@
+ 	switch (type) {
+ 	case APPLE_GMUX_TYPE_MMIO:
+ 		gmux_data->config = &apple_gmux_mmio;
++		gmux_data->type = type;
+ 		mutex_init(&gmux_data->index_lock);
+ 
+ 		res = pnp_get_resource(pnp, IORESOURCE_MEM, 0);
+@@ -916,10 +1403,12 @@
+ 		goto get_version;
+ 	case APPLE_GMUX_TYPE_INDEXED:
+ 		gmux_data->config = &apple_gmux_index;
++		gmux_data->type = type;
+ 		mutex_init(&gmux_data->index_lock);
+ 		break;
+ 	case APPLE_GMUX_TYPE_PIO:
+ 		gmux_data->config = &apple_gmux_pio;
++		gmux_data->type = type;
+ 		break;
+ 	}
+ 
+@@ -982,6 +1471,9 @@
+ 	}
+ 	pr_info("Found gmux version %d.%d.%d [%s]\n", ver_major, ver_minor,
+ 		ver_release, gmux_data->config->name);
++	gmux_data->version_major = ver_major;
++	gmux_data->version_minor = ver_minor;
++	gmux_data->version_release = ver_release;
+ 
+ 	memset(&props, 0, sizeof(props));
+ 	props.type = BACKLIGHT_PLATFORM;
+@@ -1022,7 +1514,8 @@
+ 		backlight_update_status(bdev);
+ 	}
+ 
+-	gmux_data->power_state = VGA_SWITCHEROO_ON;
++	mutex_init(&gmux_data->power_lock);
++	gmux_data->power_state = APPLE_GMUX_STATE_UNKNOWN;
+ 
+ 	gmux_data->dhandle = ACPI_HANDLE(&pnp->dev);
+ 	if (!gmux_data->dhandle) {
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -8,7 +8,9 @@
+ #define LINUX_APPLE_GMUX_H
+ 
+ #include <linux/acpi.h>
++#include <linux/errno.h>
+ #include <linux/io.h>
++#include <linux/pci.h>
+ #include <linux/pnp.h>
+ 
+ #define GMUX_ACPI_HID "APP000B"
+@@ -47,6 +49,40 @@
+ 	APPLE_GMUX_TYPE_INDEXED,
+ 	APPLE_GMUX_TYPE_MMIO,
+ };
++
++struct apple_gmux_pci_resume_ops {
++	int (*set_d0)(void *context);
++	int (*check_identity)(void *context);
++	int (*restore_config)(void *context);
++	int (*enable)(void *context);
++	void (*set_master)(void *context);
++};
++
++/* A sequencer acknowledgement alone never authorizes GPU MMIO access. */
++static inline int
++apple_gmux_pci_resume(const struct apple_gmux_pci_resume_ops *ops,
++		      void *context)
++{
++	int ret;
++
++	if (!ops || !ops->set_d0 || !ops->check_identity ||
++	    !ops->restore_config || !ops->enable || !ops->set_master)
++		return -EINVAL;
++	ret = ops->set_d0(context);
++	if (ret)
++		return ret;
++	ret = ops->check_identity(context);
++	if (ret)
++		return ret;
++	ret = ops->restore_config(context);
++	if (ret)
++		return ret;
++	ret = ops->enable(context);
++	if (ret)
++		return ret;
++	ops->set_master(context);
++	return 0;
++}
+ 
+ #if IS_ENABLED(CONFIG_APPLE_GMUX)
+ static inline bool apple_gmux_is_indexed(unsigned long iostart)
+@@ -163,6 +199,9 @@
+ 	return acpi_dev_found(GMUX_ACPI_HID);
+ }
+ 
++bool apple_gmux_runtime_pm_available(struct pci_dev *pdev);
++int apple_gmux_runtime_pm_pci_ready(struct pci_dev *pdev);
++
+ #else  /* !CONFIG_APPLE_GMUX */
+ 
+ static inline bool apple_gmux_present(void)
+@@ -170,6 +209,16 @@
+ 	return false;
+ }
+ 
++static inline bool apple_gmux_runtime_pm_available(struct pci_dev *pdev)
++{
++	return false;
++}
++
++static inline int apple_gmux_runtime_pm_pci_ready(struct pci_dev *pdev)
++{
++	return 0;
++}
++
+ static inline bool apple_gmux_detect(struct pnp_dev *pnp_dev, bool *indexed_ret)
+ {
+ 	return false;
+--- /dev/null
++++ b/drivers/platform/x86/apple-gmux-power.h
+@@ -0,0 +1,212 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _APPLE_GMUX_POWER_H
++#define _APPLE_GMUX_POWER_H
++
++#include <linux/errno.h>
++#include <linux/string.h>
++#include <linux/types.h>
++
++struct apple_gmux_pci_identity {
++	u16 domain;
++	u8 bus;
++	u8 slot;
++	u8 function;
++	u16 vendor;
++	u16 device;
++	u16 subsystem_vendor;
++	u16 subsystem_device;
++	u32 class;
++};
++
++static inline bool
++apple_gmux_dmi_identity_matches(const char *vendor, const char *product,
++				const char *board)
++{
++	return vendor && product && board &&
++	       !strcmp(vendor, "Apple Inc.") &&
++	       !strcmp(product, "MacBookPro11,5") &&
++	       !strcmp(board, "Mac-06F11F11946D27C5");
++}
++
++static inline bool
++apple_gmux_intel_identity_matches(const struct apple_gmux_pci_identity *id)
++{
++	return id && id->domain == 0 && id->bus == 0 && id->slot == 2 &&
++	       id->function == 0 && id->vendor == 0x8086 &&
++	       id->device == 0x0d26 && id->subsystem_vendor == 0x106b &&
++	       id->subsystem_device == 0x0148 && id->class == 0x030000;
++}
++
++static inline bool
++apple_gmux_radeon_identity_matches(const struct apple_gmux_pci_identity *id)
++{
++	return id && id->domain == 0 && id->bus == 1 && id->slot == 0 &&
++	       id->function == 0 && id->vendor == 0x1002 &&
++	       id->device == 0x6821 && id->subsystem_vendor == 0x106b &&
++	       id->subsystem_device == 0x0149 && id->class == 0x030000;
++}
++
++enum apple_gmux_power_state {
++	APPLE_GMUX_STATE_UNKNOWN,
++	APPLE_GMUX_STATE_ON_OBSERVED,
++	APPLE_GMUX_STATE_ON_ACK,
++	APPLE_GMUX_STATE_OFF_ACK,
++	APPLE_GMUX_STATE_TRANSITION,
++};
++
++struct apple_gmux_power_ops {
++	int (*clear_status)(void *context);
++	int (*issue)(void *context, bool on);
++	int (*wait_ack)(void *context, bool interruptible);
++};
++
++#define APPLE_GMUX_ROUTE_COUNT 3
++
++struct apple_gmux_route_ops {
++	int (*read)(void *context, unsigned int route, u8 *value);
++	int (*write)(void *context, unsigned int route, u8 value);
++};
++
++/*
++ * Change the three indexed routing registers as one checked transaction.
++ * GMUX has no atomic multi-register route operation, so any partial update is
++ * rolled back to the values read before the transaction. A rollback error is
++ * reported separately; callers must treat the route as unknown in that case.
++ */
++static inline int
++apple_gmux_route_transaction(const struct apple_gmux_route_ops *ops,
++			     void *context, const u8 target[APPLE_GMUX_ROUTE_COUNT],
++			     u8 old[APPLE_GMUX_ROUTE_COUNT], int *rollback_error,
++			     bool *rollback_attempted)
++{
++	unsigned int i;
++	int ret, rollback = 0;
++
++	if (rollback_error)
++		*rollback_error = 0;
++	if (rollback_attempted)
++		*rollback_attempted = false;
++	if (!ops || !ops->read || !ops->write || !target || !old)
++		return -EINVAL;
++
++	for (i = 0; i < APPLE_GMUX_ROUTE_COUNT; i++) {
++		ret = ops->read(context, i, &old[i]);
++		if (ret)
++			return ret;
++	}
++	for (i = 0; i < APPLE_GMUX_ROUTE_COUNT; i++) {
++		ret = ops->write(context, i, target[i]);
++		if (ret)
++			goto restore;
++	}
++	for (i = 0; i < APPLE_GMUX_ROUTE_COUNT; i++) {
++		u8 actual;
++
++		ret = ops->read(context, i, &actual);
++		if (ret)
++			goto restore;
++		if (actual != target[i]) {
++			ret = -EIO;
++			goto restore;
++		}
++	}
++	return 0;
++
++restore:
++	if (rollback_attempted)
++		*rollback_attempted = true;
++	for (i = 0; i < APPLE_GMUX_ROUTE_COUNT; i++) {
++		int err = ops->write(context, i, old[i]);
++
++		if (err && !rollback)
++			rollback = err;
++	}
++	for (i = 0; i < APPLE_GMUX_ROUTE_COUNT; i++) {
++		u8 actual;
++		int err = ops->read(context, i, &actual);
++
++		if (!err && actual != old[i])
++			err = -EIO;
++		if (err && !rollback)
++			rollback = err;
++	}
++	if (rollback_error)
++		*rollback_error = rollback;
++	return ret;
++}
++
++struct apple_gmux_runtime_topology {
++	bool indexed;
++	bool gpe;
++	bool force_igd;
++	bool default_igd;
++	bool external_switchable;
++	u8 version_major;
++	u8 version_minor;
++	u8 version_release;
++	u8 display;
++	u8 ddc;
++	u8 external;
++};
++
++static inline bool
++apple_gmux_runtime_topology_matches(const struct apple_gmux_runtime_topology *t)
++{
++	return t && t->indexed && t->gpe && t->force_igd && t->default_igd &&
++	       t->version_major == 4 && t->version_minor == 0 &&
++	       t->version_release == 20 && t->display == 2 && t->ddc == 1 &&
++	       t->external_switchable && t->external == 2;
++}
++
++/*
++ * This is the checked rail-transition policy shared by the driver and KUnit
++ * tests. A failed/partial request makes state uncertain; only an acknowledged
++ * recovery-to-on can restore a known state. The caller still has to verify
++ * PCI configuration and device readiness before allowing GPU MMIO.
++ */
++static inline int
++apple_gmux_power_transition(enum apple_gmux_power_state *state, bool on,
++			    const struct apple_gmux_power_ops *ops,
++			    void *context, int *recovery_error,
++			    bool *recovery_attempted)
++{
++	int ret, recovery_ret;
++
++	if (recovery_error)
++		*recovery_error = 0;
++	if (recovery_attempted)
++		*recovery_attempted = false;
++	if (!on && *state != APPLE_GMUX_STATE_ON_OBSERVED &&
++	    *state != APPLE_GMUX_STATE_ON_ACK)
++		return *state == APPLE_GMUX_STATE_OFF_ACK ? 0 : -EAGAIN;
++	if (on && *state == APPLE_GMUX_STATE_ON_ACK)
++		return 0;
++
++	ret = ops->clear_status(context);
++	if (ret)
++		return ret;
++	*state = APPLE_GMUX_STATE_TRANSITION;
++	ret = ops->issue(context, on);
++	if (!ret)
++		ret = ops->wait_ack(context, true);
++	if (!ret) {
++		*state = on ? APPLE_GMUX_STATE_ON_ACK : APPLE_GMUX_STATE_OFF_ACK;
++		return 0;
++	}
++
++	*state = APPLE_GMUX_STATE_UNKNOWN;
++	if (recovery_attempted)
++		*recovery_attempted = true;
++	recovery_ret = ops->clear_status(context);
++	if (!recovery_ret)
++		recovery_ret = ops->issue(context, true);
++	if (!recovery_ret)
++		recovery_ret = ops->wait_ack(context, false);
++	if (!recovery_ret)
++		*state = APPLE_GMUX_STATE_ON_ACK;
++	if (recovery_error)
++		*recovery_error = recovery_ret;
++	return ret;
++}
++
++#endif /* _APPLE_GMUX_POWER_H */

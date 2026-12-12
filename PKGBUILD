@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=2
+pkgrel=3
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -43,6 +43,12 @@ source=(
   0001-i915-macbookpro11-5-ddi-a-four-lanes.patch
   0002-apple-gmux-indexed-igd-routing.patch
   0003-apple-gmux-routing-diagnostics.patch
+  0004-apple-gmux-indexed-transactions.patch
+  0005-vga-switcheroo-power-errors.patch
+  0006-amdgpu-indexed-gmux-runtime-pm.patch
+  0007-apple-gmux-kunit-tests.patch
+  0008-amdgpu-gmux-off-access-guards.patch
+  0009-apple-gmux-access-guard-tests.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -57,6 +63,12 @@ sha256sums=(
   '59b08f0a8ce6e7f2b4e562ba3693221a8a4cf07851210945c947c4312ea28041'
   'f74b8fed08bf8afa94e84e425b7b3a5b4c2d1ed0629f54f4ff87ad919614ce55'
   'f39d4813ef97534f0aca50db6f7169618769f5bc2b048bb31fc1ecbf139ec088'
+  '86cdbc5c49d41767d0969975cf3c09c505be59288fcbdd11254561786097bacf'
+  'a5c7c6d8c51ff34c1c2d3216320104be6dc7e1988ac743476a80ba4320f92106'
+  'd14e268f3d7efe555f7543bbaf4bbfcd57cdaf0cdcb34a254d21c9189cedd978'
+  'c5567ed70e171efb9d22748f71d2cd5cdc6b14d4bca330d89bf42d7f1db9fd21'
+  '4b7321cbbeaae3eacc2036855c5e7bdcc00732915169b20af8807d827c29e6dd'
+  'a7469c971287c77c0174476c7ad8bbe23f03333c77f1de613ca511f645168f6b'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')

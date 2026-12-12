@@ -8,9 +8,10 @@ args=(--boot-uuid 12345678-1234-1234-1234-123456789abc --linux-path /vmlinuz-cra
 first=$("$generator" "${args[@]}")
 second=$("$generator" "${args[@]}")
 [[ $first == "$second" ]]
-[[ $(grep -c '^menuentry ' <<<"$first") == 2 ]]
-grep -Fq "apple_gmux.force_igd=1 initcall_blacklist=sysfb_init" <<<"$first"
-grep -Fq 'apple_gmux.force_igd=0' <<<"$first"
+[[ $(grep -c '^menuentry ' <<<"$first") == 3 ]]
+grep -Fq "apple_gmux.force_igd=1 amdgpu.gmux_runpm=0 initcall_blacklist=sysfb_init" <<<"$first"
+grep -Fq "apple_gmux.force_igd=1 amdgpu.gmux_runpm=1 initcall_blacklist=sysfb_init" <<<"$first"
+grep -Fq 'apple_gmux.force_igd=0 amdgpu.gmux_runpm=0' <<<"$first"
 grep -Fq 'search --no-floppy --fs-uuid --set=root 12345678-1234-1234-1234-123456789abc' <<<"$first"
 grep -Fq "menuentry 'Linux CrackBook Radeon recovery'" <<<"$first"
 if "$generator" "${args[@]}" --kernel-args 'root=UUID=x; reboot' >/dev/null 2>&1; then
@@ -37,8 +38,12 @@ fi
 
 unsafe_args_list=($'root=UUID=x\nreboot' $'root=UUID=x\rreboot' \
 	'root=UUID=x amdgpu.runpm=1' 'root=UUID=x nomodeset' \
+	'root=UUID=x apple_gmux.runpm=1' \
+	'root=UUID=x amdgpu.gmux_runpm=1' \
 	'root=UUID=x vfio-pci.ids=1002:6821' 'root=UUID=x acpi=off' \
-	'root=UUID=x amdgpu.gpu_recovery=0')
+	'root=UUID=x amdgpu.gpu_recovery=0' 'root=UUID=x init=/bin/sh' \
+	'root=UUID=x rd.break' 'root=UUID=x pcie_aspm=force' \
+	'root=UUID=x iommu=off')
 for unsafe_args in "${unsafe_args_list[@]}"; do
 	if "$generator" --boot-uuid 12345678-1234-1234-1234-123456789abc \
 		--linux-path /vmlinuz --initrd-path /initrd \

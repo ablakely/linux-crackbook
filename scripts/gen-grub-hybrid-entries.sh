@@ -7,7 +7,8 @@ usage() {
 Usage: gen-grub-hybrid-entries.sh --boot-uuid UUID --linux-path PATH \
        --initrd-path PATH --kernel-args 'ARGS'
 
-Print two additive menuentries (Intel hybrid and Radeon fallback) to stdout.
+Print additive menuentries (hybrid with PM disabled, experimental PM opt-in,
+and Radeon fallback) to stdout.
 Review and integrate them manually into a separate GRUB custom entry file.
 EOF
 }
@@ -47,7 +48,7 @@ for arg in $kernel_args; do
 		((root_arg_count += 1))
 	fi
 	case "$arg" in
-		apple_gmux.force_igd=*|initcall_blacklist=*|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*|amdgpu.runpm=*|radeon.runpm=*|nouveau.runpm=*|amdgpu.gpu_recovery=0|nomodeset|i915.modeset=0|amdgpu.modeset=0|radeon.modeset=0|module_blacklist=*|modprobe.blacklist=*|rd.driver.blacklist=*|vfio-pci.ids=*|acpi=off|pci=noacpi)
+		apple_gmux.force_igd=*|apple_gmux.runpm=*|amdgpu.gmux_runpm=*|initcall_blacklist=*|init=*|rd.break|rd.shell|single|rescue|emergency|1|systemd.unit=*|module.sig_enforce=0|lockdown=none|pcie_aspm=force|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*|amdgpu.runpm=*|radeon.runpm=*|nouveau.runpm=*|amdgpu.gpu_recovery=0|nomodeset|i915.modeset=0|amdgpu.modeset=0|radeon.modeset=0|module_blacklist=*|modprobe.blacklist=*|rd.driver.blacklist=*|vfio-pci.ids=*|acpi=off|pci=noacpi|iommu=off|amd_iommu=off|intel_iommu=off)
 			echo "kernel argument is set by this generator: $arg" >&2
 			exit 2
 			;;
@@ -58,15 +59,21 @@ done
 common_args="$kernel_args radeon.si_support=0 amdgpu.si_support=1 acpi_backlight=native amdgpu.dc=1"
 cat <<EOF
 # Additive entries for Linux CrackBook. Existing Arch entries remain untouched.
-menuentry 'Linux CrackBook hybrid Intel (experimental)' --id crackbook-hybrid {
+menuentry 'Linux CrackBook hybrid Intel (runtime PM disabled)' --id crackbook-hybrid {
     search --no-floppy --fs-uuid --set=root $boot_uuid
-    linux $linux_path $common_args apple_gmux.force_igd=1 initcall_blacklist=sysfb_init
+    linux $linux_path $common_args apple_gmux.force_igd=1 amdgpu.gmux_runpm=0 initcall_blacklist=sysfb_init
+    initrd $initrd_path
+}
+
+menuentry 'Linux CrackBook hybrid Intel (runtime PM experimental opt-in)' --id crackbook-hybrid-gmux-runpm {
+    search --no-floppy --fs-uuid --set=root $boot_uuid
+    linux $linux_path $common_args apple_gmux.force_igd=1 amdgpu.gmux_runpm=1 initcall_blacklist=sysfb_init
     initrd $initrd_path
 }
 
 menuentry 'Linux CrackBook Radeon recovery' --id crackbook-radeon {
     search --no-floppy --fs-uuid --set=root $boot_uuid
-    linux $linux_path $common_args apple_gmux.force_igd=0
+    linux $linux_path $common_args apple_gmux.force_igd=0 amdgpu.gmux_runpm=0
     initrd $initrd_path
 }
 EOF

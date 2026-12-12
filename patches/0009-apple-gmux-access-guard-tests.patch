@@ -1,0 +1,48 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 9/9] platform/x86: test GMUX access guards
+
+Exercise the shared predicates used by AMDGPU register access, DP AUX, and AC/DC notification paths. These tests do not emulate the full AMDGPU runtime-PM integration or hardware.
+
+--- a/lib/kunit/apple-gmux-power-test.c
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -119,6 +119,32 @@
+ 	KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(NULL, &fake), -EINVAL);
+ }
+ 
++static void gmux_register_and_aux_access_guards_test(struct kunit *test)
++{
++	KUNIT_EXPECT_TRUE(test, apple_gmux_register_access_allowed(false,
++								 false, false));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_register_access_allowed(true,
++								 false, true));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_register_access_allowed(true,
++								  false, false));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_register_access_allowed(true,
++								  true, true));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_aux_access_allowed(false, false,
++								false));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_aux_access_allowed(true, true,
++								 false));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_aux_access_allowed(true, false,
++								 true));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_aux_access_allowed(true, false,
++								  false));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_ac_event_access_allowed(false,
++								 false));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_ac_event_access_allowed(true,
++								 true));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_ac_event_access_allowed(true,
++								  false));
++}
++
+ static void gmux_power_success_test(struct kunit *test)
+ {
+ 	struct gmux_power_fake fake = {};
+@@ -338,6 +364,7 @@
+ 
+ static struct kunit_case apple_gmux_power_cases[] = {
+ 	KUNIT_CASE(gmux_pci_resume_order_and_failures_test),
++	KUNIT_CASE(gmux_register_and_aux_access_guards_test),
+ 	KUNIT_CASE(gmux_hardware_identity_test),
+ 	KUNIT_CASE(gmux_runtime_topology_test),
+ 	KUNIT_CASE(gmux_power_success_test),

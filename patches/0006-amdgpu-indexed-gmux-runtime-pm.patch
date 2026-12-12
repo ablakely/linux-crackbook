@@ -1,0 +1,534 @@
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -178,6 +178,7 @@
+ extern int amdgpu_fw_load_type;
+ extern int amdgpu_aspm;
+ extern int amdgpu_runtime_pm;
++extern bool amdgpu_gmux_runpm;
+ extern uint amdgpu_ip_block_mask;
+ extern int amdgpu_bapm;
+ extern int amdgpu_deep_color;
+@@ -980,6 +981,8 @@
+ 	/* GRBM index mutex. Protects concurrent access to GRBM index */
+ 	struct mutex                    grbm_idx_mutex;
+ 	struct dev_pm_domain		vga_pm_domain;
++	bool				vga_switcheroo_registered;
++	bool				vga_switcheroo_pm_domain;
+ 	bool				have_disp_power_ref;
+ 	bool                            have_atomics_support;
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -466,6 +466,22 @@
+ 	int bamaco_support;
+ 
+ 	adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++	if (amdgpu_gmux_runpm) {
++		if (amdgpu_runtime_pm != -1) {
++			dev_warn(adev->dev,
++				 "GMUX runtime PM refused: keep amdgpu.runpm at its default -1; use only amdgpu.gmux_runpm=1\n");
++			return;
++		}
++		if (!apple_gmux_runtime_pm_available(adev->pdev)) {
++			dev_warn(adev->dev,
++				 "GMUX runtime PM requested but this system failed the exact hardware or routing guards\n");
++			return;
++		}
++		adev->pm.rpm_mode = AMDGPU_RUNPM_GMUX;
++		dev_info(adev->dev,
++			 "Using opt-in indexed Apple GMUX runtime PM; physical power transitions are experimental\n");
++		return;
++	}
+ 	if (pci_is_thunderbolt_attached(adev->pdev) ||
+ 	    dev_is_removable(&adev->pdev->dev)) {
+ 		dev_info(adev->dev,
+@@ -4950,6 +4966,8 @@
+ 	if (amdgpu_device_cache_pci_state(adev->pdev))
+ 		pci_restore_state(pdev);
+ 
++	amdgpu_device_detect_runtime_pm_mode(adev);
++
+ 	/* if we have > 1 VGA cards, then disable the amdgpu VGA resources */
+ 	/* this will fail for cards that aren't VGA class devices, just
+ 	 * ignore it
+@@ -4959,12 +4977,53 @@
+ 
+ 	px = amdgpu_device_supports_px(adev);
+ 
+-	if (amdgpu_device_should_register_switcheroo(adev, px))
+-		vga_switcheroo_register_client(adev->pdev,
+-					       &amdgpu_switcheroo_ops, px);
++	if (amdgpu_device_should_register_switcheroo(adev, px)) {
++		r = vga_switcheroo_register_client(adev->pdev,
++						   &amdgpu_switcheroo_ops,
++						   px || adev->pm.rpm_mode ==
++						   AMDGPU_RUNPM_GMUX);
++		if (!r)
++			adev->vga_switcheroo_registered = true;
++		else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX ||
++			 adev->pm.rpm_mode == AMDGPU_RUNPM_PX) {
++			dev_err(adev->dev,
++				"runtime PM disabled: VGA switcheroo registration failed (%d)\n",
++				r);
++			adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++		}
++	} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		dev_err(adev->dev,
++			"GMUX runtime PM disabled: VGA switcheroo is unavailable\n");
++		adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++	} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX) {
++		dev_err(adev->dev,
++			"PX runtime PM disabled: VGA switcheroo is unavailable\n");
++		adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++	}
+ 
+-	if (px)
+-		vga_switcheroo_init_domain_pm_ops(adev->dev, &adev->vga_pm_domain);
++	if (px || adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		r = adev->vga_switcheroo_registered ?
++			vga_switcheroo_init_domain_pm_ops(adev->dev,
++							 &adev->vga_pm_domain) :
++			-ENODEV;
++		if (!r) {
++			adev->vga_switcheroo_pm_domain = true;
++		} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++			dev_err(adev->dev,
++				"GMUX runtime PM disabled: VGA switcheroo PM domain setup failed (%d)\n",
++				r);
++			if (adev->vga_switcheroo_registered) {
++				vga_switcheroo_unregister_client(adev->pdev);
++				adev->vga_switcheroo_registered = false;
++			}
++			adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++		} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX) {
++			dev_err(adev->dev,
++				"PX runtime PM disabled: VGA switcheroo PM domain setup failed (%d)\n",
++				r);
++			adev->pm.rpm_mode = AMDGPU_RUNPM_NONE;
++		}
++	}
+ 
+ 	if (adev->init_lvl->level == AMDGPU_INIT_LEVEL_MINIMAL_XGMI)
+ 		amdgpu_xgmi_reset_on_init(adev);
+@@ -5103,7 +5162,6 @@
+ void amdgpu_device_fini_sw(struct amdgpu_device *adev)
+ {
+ 	int i;
+-	bool px;
+ 
+ 	amdgpu_device_ip_fini(adev);
+ 	amdgpu_fence_driver_sw_fini(adev);
+@@ -5133,12 +5191,10 @@
+ 	kfree(adev->xcp_mgr);
+ 	adev->xcp_mgr = NULL;
+ 
+-	px = amdgpu_device_supports_px(adev);
+-
+-	if (amdgpu_device_should_register_switcheroo(adev, px))
++	if (adev->vga_switcheroo_registered)
+ 		vga_switcheroo_unregister_client(adev->pdev);
+ 
+-	if (px)
++	if (adev->vga_switcheroo_pm_domain)
+ 		vga_switcheroo_fini_domain_pm_ops(adev->dev);
+ 
+ 	if ((adev->pdev->class >> 8) == PCI_CLASS_DISPLAY_VGA)
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -39,6 +39,7 @@
+ #include <linux/pm_runtime.h>
+ #include <linux/suspend.h>
+ #include <linux/vga_switcheroo.h>
++#include <linux/apple-gmux.h>
+ 
+ #include "amdgpu.h"
+ #include "amdgpu_amdkfd.h"
+@@ -163,6 +164,7 @@
+ int amdgpu_fw_load_type = -1;
+ int amdgpu_aspm = -1;
+ int amdgpu_runtime_pm = -1;
++bool amdgpu_gmux_runpm;
+ uint amdgpu_ip_block_mask = 0xffffffff;
+ int amdgpu_bapm = -1;
+ int amdgpu_deep_color;
+@@ -408,6 +410,10 @@
+ MODULE_PARM_DESC(runpm, "PX runtime pm (2 = force enable with BAMACO, 1 = force enable with BACO, 0 = disable, -1 = auto, -2 = auto with displays)");
+ module_param_named(runpm, amdgpu_runtime_pm, int, 0444);
+ 
++MODULE_PARM_DESC(gmux_runpm,
++		 "Opt-in indexed Apple GMUX runtime PM for the qualified MacBookPro11,5 (default disabled)");
++module_param_named(gmux_runpm, amdgpu_gmux_runpm, bool, 0444);
++
+ /**
+  * DOC: ip_block_mask (uint)
+  * Override what IP blocks are enabled on the GPU. Each GPU is a collection of IP blocks (gfx, display, video, etc.).
+@@ -2534,18 +2540,34 @@
+ {
+ 	struct drm_device *dev = pci_get_drvdata(pdev);
+ 	struct amdgpu_device *adev = drm_to_adev(dev);
+-
+-	amdgpu_ras_eeprom_check_and_recover(adev);
+-	amdgpu_xcp_dev_unplug(adev);
+-	amdgpu_gmc_prepare_nps_mode_change(adev);
+-	drm_dev_unplug(dev);
++	bool gmux_access_lost = false;
++	int ret;
+ 
+ 	if (adev->pm.rpm_mode != AMDGPU_RUNPM_NONE) {
+-		pm_runtime_get_sync(dev->dev);
++		ret = pm_runtime_resume_and_get(dev->dev);
++		if (ret < 0) {
++			dev_err(adev->dev,
++				"failed to resume GPU during remove (%d)\n", ret);
++			if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++				/* Keep teardown paths from touching MMIO or PCI config
++				 * after a failed GMUX power-on/readiness transition.
++				 */
++				adev->no_hw_access = true;
++				smp_mb();
++				gmux_access_lost = true;
++			}
++		}
+ 		pm_runtime_forbid(dev->dev);
+ 		pm_runtime_dont_use_autosuspend(dev->dev);
+ 	}
+ 
++	if (!gmux_access_lost)
++		amdgpu_ras_eeprom_check_and_recover(adev);
++	amdgpu_xcp_dev_unplug(adev);
++	if (!gmux_access_lost)
++		amdgpu_gmc_prepare_nps_mode_change(adev);
++	drm_dev_unplug(dev);
++
+ 	amdgpu_driver_unload_kms(dev);
+ 
+ 	/*
+@@ -2553,8 +2575,13 @@
+ 	 * Clear the Bus Master Enable bit and then wait on the PCIe Device
+ 	 * StatusTransactions Pending bit.
+ 	 */
+-	pci_disable_device(pdev);
+-	pci_wait_for_pending_transaction(pdev);
++	if (!gmux_access_lost) {
++		pci_disable_device(pdev);
++		pci_wait_for_pending_transaction(pdev);
++	} else {
++		dev_err(adev->dev,
++			"skipping PCI config/transaction access during remove because GMUX readiness is unknown\n");
++	}
+ }
+ 
+ static void
+@@ -2563,6 +2590,10 @@
+ 	struct drm_device *dev = pci_get_drvdata(pdev);
+ 	struct amdgpu_device *adev = drm_to_adev(dev);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev->dev))
++		return;
++
+ 	if (amdgpu_ras_intr_triggered())
+ 		return;
+ 
+@@ -2593,7 +2624,9 @@
+ 	/* Return a positive number here so
+ 	 * DPM_FLAG_SMART_SUSPEND works properly
+ 	 */
+-	if (amdgpu_device_supports_boco(adev) && pm_runtime_suspended(dev))
++	if ((amdgpu_device_supports_boco(adev) ||
++	     adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) &&
++	    pm_runtime_suspended(dev))
+ 		return 1;
+ 
+ 	/* if we will not support s3 or s2i for the device
+@@ -2608,6 +2641,11 @@
+ 
+ static void amdgpu_pmops_complete(struct device *dev)
+ {
++	struct amdgpu_device *adev = drm_to_adev(dev_get_drvdata(dev));
++
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return;
+ 	amdgpu_device_complete(dev_get_drvdata(dev));
+ }
+ 
+@@ -2616,6 +2654,9 @@
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
+ 	if (amdgpu_acpi_is_s0ix_active(adev))
+ 		adev->in_s0ix = true;
+ 	else if (amdgpu_acpi_is_s3_active(adev))
+@@ -2647,6 +2688,10 @@
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 	int r;
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
++
+ 	/*
+ 	 * A GPU parked by vga_switcheroo has no power and no PCIe link, so the
+ 	 * ASIC reset below would fail and abort the whole noirq suspend phase.
+@@ -2671,6 +2716,9 @@
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 	int r;
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
+ 	if (!adev->in_s0ix && !adev->in_s3)
+ 		return 0;
+ 
+@@ -2692,6 +2740,9 @@
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 	int r;
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
+ 	r = amdgpu_device_suspend(drm_dev, true);
+ 	if (r)
+ 		return r;
+@@ -2708,6 +2759,11 @@
+ static int amdgpu_pmops_thaw(struct device *dev)
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
++	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
+ 
+ 	/* do not resume device if it's normal hibernation */
+ 	if (!pm_hibernate_is_recovering() && !pm_hibernation_mode_is_suspend())
+@@ -2721,6 +2777,10 @@
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
++
+ 	/* device maybe not resumed here, return immediately in this case */
+ 	if (adev->in_s4 && adev->in_suspend)
+ 		return 0;
+@@ -2731,6 +2791,11 @@
+ static int amdgpu_pmops_restore(struct device *dev)
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
++	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    pm_runtime_suspended(dev))
++		return 0;
+ 
+ 	return amdgpu_device_resume(drm_dev, true);
+ }
+@@ -2825,6 +2890,74 @@
+ 	return ret;
+ }
+ 
++struct amdgpu_gmux_pci_resume_context {
++	struct pci_dev *pdev;
++};
++
++static int amdgpu_gmux_pci_set_d0(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++
++	return pci_set_power_state(resume->pdev, PCI_D0);
++}
++
++static int amdgpu_gmux_pci_check_identity(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++	u16 vendor = 0xffff, device = 0xffff;
++	u16 subsystem_vendor = 0xffff, subsystem_device = 0xffff;
++	int ret;
++
++	ret = pci_read_config_word(resume->pdev, PCI_VENDOR_ID, &vendor);
++	if (!ret)
++		ret = pci_read_config_word(resume->pdev, PCI_DEVICE_ID, &device);
++	if (!ret)
++		ret = pci_read_config_word(resume->pdev, PCI_SUBSYSTEM_VENDOR_ID,
++					   &subsystem_vendor);
++	if (!ret)
++		ret = pci_read_config_word(resume->pdev, PCI_SUBSYSTEM_ID,
++					   &subsystem_device);
++	if (ret || vendor != PCI_VENDOR_ID_ATI || device != 0x6821 ||
++	    subsystem_vendor != 0x106b || subsystem_device != 0x0149) {
++		dev_err(&resume->pdev->dev,
++			"GMUX PCI config identity check failed (ret=%d id=%04x:%04x subsystem=%04x:%04x)\n",
++			ret, vendor, device, subsystem_vendor, subsystem_device);
++		return -ENODEV;
++	}
++	return 0;
++}
++
++static int amdgpu_gmux_pci_restore_config(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++
++	if (!amdgpu_device_load_pci_state(resume->pdev))
++		return -EIO;
++	return 0;
++}
++
++static int amdgpu_gmux_pci_enable(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++
++	return pci_enable_device(resume->pdev);
++}
++
++static void amdgpu_gmux_pci_set_master(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++
++	pci_set_master(resume->pdev);
++}
++
++static const struct apple_gmux_pci_resume_ops amdgpu_gmux_pci_resume_ops = {
++	.set_d0 = amdgpu_gmux_pci_set_d0,
++	.check_identity = amdgpu_gmux_pci_check_identity,
++	.restore_config = amdgpu_gmux_pci_restore_config,
++	.enable = amdgpu_gmux_pci_enable,
++	.set_master = amdgpu_gmux_pci_set_master,
++};
++
+ static int amdgpu_pmops_runtime_suspend(struct device *dev)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+@@ -2836,6 +2969,9 @@
+ 		pm_runtime_forbid(dev);
+ 		return -EBUSY;
+ 	}
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    !apple_gmux_runtime_pm_available(pdev))
++		return -EBUSY;
+ 
+ 	ret = amdgpu_runtime_idle_check_display(dev);
+ 	if (ret)
+@@ -2870,8 +3006,10 @@
+ 		adev->mp1_state = PP_MP1_STATE_UNLOAD;
+ 
+ 	ret = amdgpu_device_prepare(drm_dev);
+-	if (ret)
++	if (ret) {
++		adev->in_runpm = false;
+ 		return ret;
++	}
+ 	ret = amdgpu_device_suspend(drm_dev, false);
+ 	if (ret) {
+ 		adev->in_runpm = false;
+@@ -2892,6 +3030,47 @@
+ 		pci_ignore_hotplug(pdev);
+ 		pci_set_power_state(pdev, PCI_D3cold);
+ 		drm_dev->switch_power_state = DRM_SWITCH_POWER_DYNAMIC_OFF;
++	} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		/* GMUX removes the external GPU rail after this callback returns.
++		 * Save PCI state while config space is still available, then block
++		 * all AMDGPU register access before switcheroo can request OFF.
++		 */
++		adev->no_hw_access = true;
++		smp_mb();
++		if (!amdgpu_device_cache_pci_state(pdev)) {
++			adev->no_hw_access = false;
++			smp_mb();
++			ret = amdgpu_device_resume(drm_dev, false);
++			adev->in_runpm = false;
++			return ret ? ret : -EIO;
++		}
++		pci_disable_device(pdev);
++		pci_ignore_hotplug(pdev);
++		ret = pci_set_power_state(pdev, PCI_D3hot);
++		if (ret) {
++			int resume_ret;
++
++			pci_set_power_state(pdev, PCI_D0);
++			amdgpu_device_load_pci_state(pdev);
++			resume_ret = pci_enable_device(pdev);
++			if (!resume_ret) {
++				pci_set_master(pdev);
++				adev->no_hw_access = false;
++				smp_mb();
++				resume_ret = amdgpu_device_resume(drm_dev, false);
++			}
++			if (resume_ret) {
++				adev->no_hw_access = true;
++				smp_mb();
++				dev_err(adev->dev,
++					"GMUX PCI D3hot transition failed (%d) and driver rollback failed (%d); GPU access remains blocked\n",
++					ret, resume_ret);
++				return 0;
++			}
++			adev->in_runpm = false;
++			return ret;
++		}
++		drm_dev->switch_power_state = DRM_SWITCH_POWER_DYNAMIC_OFF;
+ 	} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_BOCO) {
+ 		/* nothing to do */
+ 	} else if ((adev->pm.rpm_mode == AMDGPU_RUNPM_BACO) ||
+@@ -2935,18 +3114,45 @@
+ 		 * PCI core handles it for _PR3.
+ 		 */
+ 		pci_set_master(pdev);
++	} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		struct amdgpu_gmux_pci_resume_context context = {
++			.pdev = pdev,
++		};
++
++		/* VGA switcheroo must have acknowledged GMUX power-on before this
++		 * callback is reached. Check a live PCI identity and restore config
++		 * before clearing no_hw_access or entering AMDGPU resume code.
++		 */
++		if (!pci_device_is_present(pdev))
++			return -ENODEV;
++		ret = apple_gmux_pci_resume(&amdgpu_gmux_pci_resume_ops,
++					    &context);
++		if (ret)
++			return ret;
++		drm_dev->switch_power_state = DRM_SWITCH_POWER_CHANGING;
++		adev->no_hw_access = false;
++		smp_mb();
+ 	} else if ((adev->pm.rpm_mode == AMDGPU_RUNPM_BACO) ||
+ 			(adev->pm.rpm_mode == AMDGPU_RUNPM_BAMACO)) {
+ 		amdgpu_device_baco_exit(adev);
+ 	}
+ 	ret = amdgpu_device_resume(drm_dev, false);
+ 	if (ret) {
+-		if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX)
++		if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX ||
++		    adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++			if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++				adev->no_hw_access = true;
++				smp_mb();
++				drm_dev->switch_power_state =
++					DRM_SWITCH_POWER_DYNAMIC_OFF;
++			}
+ 			pci_disable_device(pdev);
++		}
+ 		return ret;
+ 	}
+ 
+-	if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX)
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX ||
++	    adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
+ 		drm_dev->switch_power_state = DRM_SWITCH_POWER_ON;
+ 
+ 	adev->in_runpm = false;
+--- a/drivers/gpu/drm/amd/pm/inc/amdgpu_dpm.h
++++ b/drivers/gpu/drm/amd/pm/inc/amdgpu_dpm.h
+@@ -51,6 +51,7 @@
+ 	AMDGPU_RUNPM_BOCO,
+ 	AMDGPU_RUNPM_BACO,
+ 	AMDGPU_RUNPM_BAMACO,
++	AMDGPU_RUNPM_GMUX,
+ };
+ 
+ #define BACO_SUPPORT (1<<0)

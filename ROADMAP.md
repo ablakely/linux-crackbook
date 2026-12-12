@@ -35,25 +35,24 @@ Physical hardware qualification is not part of this completed software phase and
 
 Phase 2 physical result: the owner qualified the corrected Intel route, native Retina panel, Intel desktop, AMDGPU acceleration, and Radeon PRIME offload on CrackBook. The separate Radeon-default control boot is revision 1; no revision-2 Radeon-default boot is claimed. Detailed evidence and the framebuffer-console workaround are in `docs/hardware-evidence.md`. This qualification applies to pkgrel 2 hybrid graphics/PRIME behavior only; it does not qualify runtime PM.
 
-## Phase 3 boot tooling and runtime PM source investigation — in progress
+## Phase 3 runtime PM implementation — in progress
 
-- [x] Record owner-supplied Intel/eDP, framebuffer-console and PRIME benchmark results; preserve revision 2 as the working hybrid baseline.
-- [x] Add a deterministic GRUB additive-entry generator for Intel hybrid and Radeon fallback boots; it only writes to stdout and never edits boot files.
-- [x] Add regression coverage for deterministic output, both modes, fixed safety arguments, and malformed/injection inputs.
-- [x] Review sysfb, simpledrm, fbcon unregister/register behavior in exact Linux 6.18.67 source and document a generic upstream-fix direction; keep the hardware-qualified `initcall_blacklist=sysfb_init` boot workaround.
-- [x] Review exact AMDGPU auto-runtime-PM gates, switcheroo PM domain, indexed GMUX power callback, PCI IDs/ASIC compatibility, and the November 2026 reference series.
-- [x] Confirm `_PR3` absence in the supplied ACPI tables and capture the AMDGPU audio-function supplier/consumer device link.
-- [x] Fix GRUB generator newline/CR handling, rejected override/conflicting PM arguments, path traversal regression case, and preserve custom root/kernel arguments.
-- [ ] Implement checked indexed GMUX power transactions and error propagation through VGA switcheroo, with deterministic recovery after each failure point. The current switcheroo PM wrapper ignores route and power callback errors; GMUX indexed transactions also discard ready/completion timeout results. Require an ON recovery plus completion before any GPU resume after an OFF failure.
-- [ ] Implement exact-model, default-disabled AMDGPU GMUX runtime PM with PCI config restore and powered-off access guards.
-- [ ] Add KUnit fault injection for route/power timeout, rollback, identity rejection, PCI restoration, powered-off register access, audio dependency, and PRIME wake.
-- [x] Record read-only runtime-PM observations. Source maps `1002:6821` to Verde and the Verde BACO callback returns 0; the captured DSDT/SSDT namespace has no `_PR3` on `PEG0`, making source-derived AMDGPU `has_pr3=false`.
-- [x] Review the owner-supplied DSDT/SSDT dump; `_PR3` is absent from the captured namespace on `PEG0` (`0000:00:01.0`), directly explaining source-derived `has_pr3=false`.
-- [x] Collect read-only `_PR3` namespace, PCI hierarchy/configuration and audio dependency evidence; do not change runtime controls.
-- [ ] Build and package the runtime-PM candidate on THICCpad, preserving revision-2 artifacts and package coexistence.
-- [ ] Later, under separate hardware authorization, qualify one-time warm/cold hybrid boots, preserved stock recovery, SSH recovery, then staged runtime suspend/wake.
+- [x] Preserve revision 2 (`6.18.67-2-crackbook`) as the physically qualified hybrid/PRIME baseline; do not infer runtime PM qualification from it.
+- [x] Complete GRUB newline/CR, override/conflict, valid-UUID traversal, additive-argument, and ACPI script regression fixes. Add separate revision-3 entries for hybrid with runtime PM disabled, explicit opt-in, and Radeon recovery.
+- [x] Review exact 6.18.67 AMDGPU auto-PM gates, GMUX register handling, switcheroo PM domain, PCI/AUDIO topology, and November 14 2026 series. Direct table evidence lacks `_PR3`; source maps 1002:6821 to Verde and BACO support is false; ATPX was not detected.
+- [x] Implement checked indexed GMUX access/ready/completion handling, stale-status serialization, explicit uncertain states, checked ON recovery, and diagnostic error propagation in patch 0004.
+- [x] Make indexed switcheroo route changes fail on write/readback errors, verify the three route registers, and roll back partial changes with explicit rollback diagnostics; cached state changes only on verified success.
+- [x] Implement switcheroo route/power error handling and driver rollback path in patch 0005.
+- [x] Implement a separate, default-disabled `amdgpu.gmux_runpm=1` mode with exact DMI/board/PCI/subsystem/GMUX/routing guards, PCI resume ordering, teardown/system-sleep guards, and preservation of the existing GPU supplier/HDA consumer link in patch 0006.
+- [x] Add 12 KUnit tests across patches 0007 and 0009 for route partial-write/readback rollback, identities/topology, transaction failure/timeout/interruption/recovery, unknown state, PCI resume ordering, and shared register/AUX/AC notification gates. All 12 pass under UML. They do not qualify the full runtime integration or hardware.
+- [x] Run GRUB, numeric PCI ID, ACPI namespace, shell syntax, static source, manifest, and cumulative patch checks; fix the stale `pristine-full` defaults discovered after ignored build cleanup.
+- [ ] Complete source-level review of AMDGPU powered-off register/AUX/display paths and switcheroo PM-core state/error semantics. Add actual integration coverage for no-register-access while off, audio references, PRIME wake, active external displays, repeated transitions, remove/unbind, and system-sleep paths. Current helper KUnit tests do not cover those callbacks.
+- [ ] Finish full kernel/modules plus headers build at eight-thread concurrency. The resumed full build first exposed a missing `<linux/apple-gmux.h>` include for `amdgpu_dpm.c`; patch 0008 and the prepared source were corrected, and the manifest/hash plus cumulative patch validation pass. The build reached 90°C and was stopped at the owner's thermal limit. A subsequent direct one-object make invocation failed before compiling the object because that top-level target invocation omitted AMDGPU's normal include paths (`amdgpu.h` not found); this is an invalid focused-build invocation, not evidence that the patched source compiles or fails. Do not claim a successful compile. Resume only below the 90°C ceiling using the normal full Kbuild path, with temperature monitoring.
+- [ ] Verify compiled source equality, parameters/log strings, package payload, headers build tooling, release isolation, package ownership coexistence, fingerprints, and SHA-256 hashes for both pkgrel-3 packages.
+- [ ] Publish the implementation and qualification checkpoint after software gates pass. Do not deploy or activate.
+- [ ] Only after separate owner authorization, prepare hardware qualification using the procedures in `docs/recovery.md`. Current observed external GMUX route fails the conservative runtime-PM eligibility guard; do not remove it without new connector-level evidence.
 
-Phase 3 scope in this checkpoint is documentation, additive boot tooling, and source review. No kernel runtime-PM patches, package build, installation, EFI/GRUB deployment, or GPU power transition was performed.
+No runtime power-off or runtime resume transition has been attempted. Package installation, GRUB/EFI edits, and CrackBook deployment are not part of this authorized development batch.
 
 ## Future phases
 

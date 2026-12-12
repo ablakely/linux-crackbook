@@ -9,6 +9,12 @@ series=(
   patches/0001-i915-macbookpro11-5-ddi-a-four-lanes.patch
   patches/0002-apple-gmux-indexed-igd-routing.patch
   patches/0003-apple-gmux-routing-diagnostics.patch
+  0004-apple-gmux-indexed-transactions.patch
+  0005-vga-switcheroo-power-errors.patch
+  0006-amdgpu-indexed-gmux-runtime-pm.patch
+  0007-apple-gmux-kunit-tests.patch
+  0008-amdgpu-gmux-off-access-guards.patch
+  0009-apple-gmux-access-guard-tests.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (
@@ -31,11 +37,18 @@ rm -rf -- "$work"
 mkdir -p "$work"
 mapfile -t paths < <(
   for patch in "${series[@]}"; do
-    sed -n 's#^+++ b/##p' "$root/$patch"
+    awk '$1 == "---" { old = $2; next }
+         $1 == "+++" { if (old != "/dev/null") {
+             sub(/^b\//, "", $2); print $2
+         }; old = "" }' "$root/$patch"
   done | sort -u
 )
 for path in "${paths[@]}"; do
-  [[ -f "$src/$path" ]] || { echo "baseline tree is incomplete; required source file missing: $src/$path" >&2; exit 2; }
+	# A later patch may modify a source file created by an earlier patch in
+	# this same ordered series (for example the KUnit test translation unit).
+	# Copy only files present in the pristine tree; patch application below
+	# remains the fail-closed check that every target exists at the right point.
+	[[ -f "$src/$path" ]] || continue
   mkdir -p "$work/$(dirname "$path")"
   cp "$src/$path" "$work/$path"
 done

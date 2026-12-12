@@ -1,19 +1,29 @@
-# Runtime-PM regression and hardware qualification matrix
+# Runtime PM regression and hardware qualification matrix
 
-No runtime-PM kernel implementation exists in this checkpoint. This is the required test matrix for any future opt-in patch; a test passing in one stage does not authorize the next.
+The current patch series is an experimental, default-disabled kernel implementation. The KUnit suite exercises shared GMUX transaction-policy and PCI-resume-order helpers; it does not call the complete indexed GMUX driver, VGA switcheroo PM domain, AMDGPU runtime callbacks, HDA, PRIME, or hardware. Successful KUnit/build/package results are not runtime PM qualification.
 
-| Gate | Regression/observation | Pass condition |
+## Software regressions in this candidate
+
+| Test | Coverage | Current result / limit |
 | --- | --- | --- |
-| Default behavior | Boot without the experimental PM parameter and read switcheroo/sysfs state | Radeon remains powered; no PM mode selected; existing hybrid/PRIME baseline unchanged |
-| Guards | Table-driven DMI, board, GMUX type/version, PCI BDF/vendor/device/subsystem and removable/Thunderbolt mismatch tests | Only exact qualified MacBookPro11,5 + indexed GMUX + `8086:0d26`/`1002:6821` reaches opt-in mode |
-| Suspend preconditions | Inject busy DRM clients, active scanout/leases, fences, open render nodes, and active HDA audio | Suspend is refused until every dependent client is idle |
-| Suspend sequence | Fault-inject driver quiesce, PCI save, GMUX write/GPE timeout and route readback failures | No power cut after a failed prerequisite; error returned; useful logs; deterministic rollback |
-| Powered-off access | Exercise delayed work, hotplug, AC/DC notifications, AUX, panel PS, debugfs and error handlers while state is off | No AMD register/AUX access while off; inactive eDP stays disconnected; no surprise wake loop |
-| Resume sequence | Inject GMUX on timeout, missing PCI function, bad config readback, bridge restore error and BAR/master restore error | No MMIO until power and PCI configuration are validated; error leaves a recoverable state |
-| PRIME wake | Launch/close repeated Intel-to-Radeon PRIME workloads and inspect runtime transitions | Resume precedes first access; activity prevents suspend; return to idle only after all references close |
-| Audio coupling | HDA playback, HDMI/DP audio, idle, stream open/close, driver unbind/rebind | Audio use holds the GPU power dependency; wake order is GPU then audio; no HDA access during power-off |
-| Display routing | Internal Intel eDP, every Radeon-attached external output, hotplug/unplug while GPU is idle | Internal panel stays stable; external route wakes Radeon before access; switcheroo routes read back correctly |
-| System sleep | Suspend/resume from both Radeon active and runtime-suspended states, repeated cycles | Correct GMUX and PCI state restored; no black screen, reset, missing device, or stuck runtime reference |
-| Long-run safety | Repeated idle/wake cycles, thermal/fan monitoring, dmesg and PCI config capture | No GPU reset, ring timeout, config mismatch, stuck power state, fan/thermal regression, or recovery loss |
+| Exact identity helpers | DMI vendor/product/board and Intel/Radeon BDF, vendor, device, subsystem, class | KUnit checks matching and mismatches; does not probe live PCI devices |
+| Runtime eligibility helper | Indexed type, GPE, GMUX 4.0.20, force_igd, default IGD, internal and external routes | KUnit tests policy helper; live GMUX route reads are compiled but not exercised in a mock driver |
+| Disabled default | `amdgpu.gmux_runpm` default false; normal `amdgpu.runpm=-1` path | Source/config/module parameter checks; requires baseline boot to demonstrate runtime behavior |
+| Conflicting arguments | Reject `amdgpu.runpm` overrides when GMUX PM is requested | Source review and GRUB generator regression; no module load test yet |
+| Transaction failures | Indexed clear/read/write failures, partial command, timeout, signal interruption, GPE ack, unknown state, ON recovery success/failure | KUnit exercises shared policy callbacks; does not simulate real indexed I/O or ACPI GPE timing |
+| PCI resume ordering | D0, live identity, config restore, enable, bus master; stop on errors | KUnit verifies helper call order; no real bridge/config restore validation |
+| Powered-off access | `no_hw_access`, AMDGPU AUX/display/background work and switcheroo resume | Static review/compiled code only; no runtime fault-injection harness for all AMDGPU call sites |
+| Usage accounting / PRIME | Runtime references, render-node opens/jobs/fences and wake-before-access | Not exercised by current KUnit tests; requires DRM runtime integration tests and physical PRIME qualification |
+| Audio dependency | Existing PCI supplier/consumer link and active HDA/HDMI audio | No new device link added; source topology reviewed; audio playback and PM ordering untested |
+| External display | Current route eligibility fails closed unless external route is Intel and switchable | Physical CrackBook's observed route is discrete; opt-in mode is expected to refuse there. Hotplug not tested |
+| Remove, unbind, and system sleep | Resume-before-remove and suspended callback guards | Source review/compile only; physical cycles and injected teardown failures remain required |
 
-All physical gates require separately authorized manual activation and a preserved stock LTS/Radeon recovery path plus tested SSH recovery. Never set `power/control=auto`, `amdgpu.runpm=1/2`, or otherwise trigger the transition during source/build work.
+The GRUB generator regression suite covers argument newline/CR rejection, valid UUID path-traversal rejection, conflicting runtime PM flags, fixed boot overrides, and preservation of ordinary additive kernel arguments. The ACPI script regression suite checks missing inputs, malformed tables, PEG0 matching, and `_PR3` nameseg detection. These are tooling checks, not driver tests.
+
+## Physical qualification gates (not performed)
+
+Before any runtime PM activation, separately authorize installation and reboot, verify SSH recovery from another host, and preserve stock LTS plus revision-2 kernel, initramfs, and modules. First boot revision 3 with `amdgpu.gmux_runpm=0`; then verify the known-good Intel panel/console/rendering and Radeon PRIME path.
+
+Only after disabled-mode success and read-only proof that all exact model/device/GMUX/routing guards pass may an explicitly authorized test use `amdgpu.gmux_runpm=1`. Do not force `amdgpu.runpm=1/2` or write runtime-control sysfs nodes. Observe the actual device power state independently from software acknowledgement; one GMUX completion is not proof PCI config or MMIO is ready.
+
+Required physical sequence: controlled idle transition; live PCI identity/configuration and readiness; PRIME wake before first register access; repeated idle/wake; HDA and HDMI/DP audio; all Radeon-attached external outputs and hotplug; driver unbind/removal; system suspend/resume from both active and runtime-suspended states; battery consumption; thermal/fan and kernel error logs. Stop on any timeout, uncertain state, missing PCI function, restore failure, GPU reset, ring timeout, display loss, failed wake, or recovery/SSH loss. The current observed external route is on Radeon, so the source guard refuses runtime PM; no power-off is authorized or claimed.

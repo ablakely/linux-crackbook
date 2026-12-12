@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
-source_tree=${1:-$root/build/pristine-full}
+source_tree=${1:-$root/build/runtimepm-pristine}
 grep -Fq 'static bool force_igd;' "$gmux"
 grep -Fq 'module_param(force_igd, bool, 0444);' "$gmux"
 grep -Fq 'DMI_SYS_VENDOR, "Apple Inc."' "$gmux"
@@ -20,6 +20,15 @@ grep -Fq 'pci_dev_put(*dis)' "$gmux"
 grep -Fq 'force_igd: GMUX route readback failed' "$gmux"
 grep -Fq 'gmux_force_igd_rollback(gmux_data)' "$gmux"
 grep -Fq 'CONFIG_LOCALVERSION' "$root/config.x86_64"
+grep -Fq 'bool amdgpu_gmux_runpm;' "$root/patches/0006-amdgpu-indexed-gmux-runtime-pm.patch"
+grep -Fq 'module_param_named(gmux_runpm, amdgpu_gmux_runpm, bool, 0444);' \
+	"$root/patches/0006-amdgpu-indexed-gmux-runtime-pm.patch"
+grep -Fq 'amdgpu_runtime_pm != -1' "$root/patches/0006-amdgpu-indexed-gmux-runtime-pm.patch"
+grep -Fq 'apple_gmux_register_access_allowed' \
+	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
+grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
+	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
+grep -Fq 'pkgrel=3' "$pkg"
 grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"

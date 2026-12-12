@@ -1,0 +1,278 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 8/9] drm/amdgpu: guard GMUX-off access paths
+
+Adapt indexed GMUX runtime-PM safeguards to the pre-T2 driver. Shared register and AUX gates preserve readiness, AC/DC hardware notifications are deferred while suspended, and panel power controls are hidden when no eDP sink is present. Runtime-PM references are released outside AMDGPU's PM mutex.
+
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -15,6 +15,27 @@
+ 
+ #define GMUX_ACPI_HID "APP000B"
+ 
++/* Shared fail-closed gates used by AMDGPU register and AUX paths. */
++static inline bool apple_gmux_register_access_allowed(bool gmux_runtime_pm,
++						       bool no_hw_access,
++						       bool gmux_hw_ready)
++{
++	return !no_hw_access && (!gmux_runtime_pm || gmux_hw_ready);
++}
++
++static inline bool apple_gmux_aux_access_allowed(bool gmux_runtime_pm,
++						 bool has_runtime_ref,
++						 bool resume_callback)
++{
++	return !gmux_runtime_pm || has_runtime_ref || resume_callback;
++}
++
++static inline bool apple_gmux_ac_event_access_allowed(bool gmux_runtime_pm,
++						       bool runtime_active)
++{
++	return !gmux_runtime_pm || runtime_active;
++}
++
+ /*
+  * gmux port offsets. Many of these are not yet used, but may be in the
+  * future, and it's useful to have them documented here anyhow.
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -983,6 +983,9 @@
+ 	struct dev_pm_domain		vga_pm_domain;
+ 	bool				vga_switcheroo_registered;
+ 	bool				vga_switcheroo_pm_domain;
++	/* Access is restored only after GMUX-on and PCI config validation. */
++	bool				gmux_hw_ready;
++	bool				gmux_resume_access;
+ 	bool				have_disp_power_ref;
+ 	bool                            have_atomics_support;
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -478,6 +478,7 @@
+ 			return;
+ 		}
+ 		adev->pm.rpm_mode = AMDGPU_RUNPM_GMUX;
++		WRITE_ONCE(adev->gmux_hw_ready, true);
+ 		dev_info(adev->dev,
+ 			 "Using opt-in indexed Apple GMUX runtime PM; physical power transitions are experimental\n");
+ 		return;
+@@ -703,7 +704,9 @@
+ /* Check if hw access should be skipped because of hotplug or device error */
+ bool amdgpu_device_skip_hw_access(struct amdgpu_device *adev)
+ {
+-	if (adev->no_hw_access)
++	if (!apple_gmux_register_access_allowed(
++		    adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX,
++		    adev->no_hw_access, READ_ONCE(adev->gmux_hw_ready)))
+ 		return true;
+ 
+ #ifdef CONFIG_LOCKDEP
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2552,6 +2552,7 @@
+ 				/* Keep teardown paths from touching MMIO or PCI config
+ 				 * after a failed GMUX power-on/readiness transition.
+ 				 */
++				WRITE_ONCE(adev->gmux_hw_ready, false);
+ 				adev->no_hw_access = true;
+ 				smp_mb();
+ 				gmux_access_lost = true;
+@@ -2990,6 +2991,10 @@
+ 				return -EBUSY;
+ 		}
+ 	}
++	/* Save live config before quiescing; do not enter the PM domain if it fails. */
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    !amdgpu_device_cache_pci_state(pdev))
++		return -EIO;
+ 
+ 	adev->in_runpm = true;
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX)
+@@ -3036,30 +3041,30 @@
+ 		 * all AMDGPU register access before switcheroo can request OFF.
+ 		 */
+ 		adev->no_hw_access = true;
++		WRITE_ONCE(adev->gmux_hw_ready, false);
+ 		smp_mb();
+-		if (!amdgpu_device_cache_pci_state(pdev)) {
+-			adev->no_hw_access = false;
+-			smp_mb();
+-			ret = amdgpu_device_resume(drm_dev, false);
+-			adev->in_runpm = false;
+-			return ret ? ret : -EIO;
+-		}
+ 		pci_disable_device(pdev);
+ 		pci_ignore_hotplug(pdev);
+ 		ret = pci_set_power_state(pdev, PCI_D3hot);
+ 		if (ret) {
+ 			int resume_ret;
+ 
+-			pci_set_power_state(pdev, PCI_D0);
+-			amdgpu_device_load_pci_state(pdev);
+-			resume_ret = pci_enable_device(pdev);
++			resume_ret = pci_set_power_state(pdev, PCI_D0);
++			if (!resume_ret && !amdgpu_device_load_pci_state(pdev))
++				resume_ret = -EIO;
++			if (!resume_ret)
++				resume_ret = pci_enable_device(pdev);
+ 			if (!resume_ret) {
+ 				pci_set_master(pdev);
++				WRITE_ONCE(adev->gmux_hw_ready, true);
+ 				adev->no_hw_access = false;
+ 				smp_mb();
++				WRITE_ONCE(adev->gmux_resume_access, true);
+ 				resume_ret = amdgpu_device_resume(drm_dev, false);
++				WRITE_ONCE(adev->gmux_resume_access, false);
+ 			}
+ 			if (resume_ret) {
++				WRITE_ONCE(adev->gmux_hw_ready, false);
+ 				adev->no_hw_access = true;
+ 				smp_mb();
+ 				dev_err(adev->dev,
+@@ -3130,17 +3135,22 @@
+ 		if (ret)
+ 			return ret;
+ 		drm_dev->switch_power_state = DRM_SWITCH_POWER_CHANGING;
++		WRITE_ONCE(adev->gmux_hw_ready, true);
+ 		adev->no_hw_access = false;
+ 		smp_mb();
++		WRITE_ONCE(adev->gmux_resume_access, true);
+ 	} else if ((adev->pm.rpm_mode == AMDGPU_RUNPM_BACO) ||
+ 			(adev->pm.rpm_mode == AMDGPU_RUNPM_BAMACO)) {
+ 		amdgpu_device_baco_exit(adev);
+ 	}
+ 	ret = amdgpu_device_resume(drm_dev, false);
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++		WRITE_ONCE(adev->gmux_resume_access, false);
+ 	if (ret) {
+ 		if (adev->pm.rpm_mode == AMDGPU_RUNPM_PX ||
+ 		    adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
+ 			if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++				WRITE_ONCE(adev->gmux_hw_ready, false);
+ 				adev->no_hw_access = true;
+ 				smp_mb();
+ 				drm_dev->switch_power_state =
+--- a/drivers/gpu/drm/amd/pm/amdgpu_dpm.c
++++ b/drivers/gpu/drm/amd/pm/amdgpu_dpm.c
+@@ -31,6 +31,8 @@
+ #include "amdgpu_display.h"
+ #include "hwmgr.h"
+ #include <linux/power_supply.h>
++#include <linux/apple-gmux.h>
++#include <linux/pm_runtime.h>
+ #include "amdgpu_smu.h"
+ 
+ #define amdgpu_dpm_enable_bapm(adev, e) \
+@@ -498,21 +499,33 @@
+ 
+ void amdgpu_pm_acpi_event_handler(struct amdgpu_device *adev)
+ {
++	int active = 0;
++	bool runtime_ref = false;
++
+ 	if (adev->pm.dpm_enabled) {
+ 		mutex_lock(&adev->pm.mutex);
++		if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++			active = pm_runtime_get_if_active(adev->dev);
++		runtime_ref = active > 0;
+ 		if (power_supply_is_system_supplied() > 0)
+ 			adev->pm.ac_power = true;
+ 		else
+ 			adev->pm.ac_power = false;
+ 
+-		if (adev->powerplay.pp_funcs &&
+-		    adev->powerplay.pp_funcs->enable_bapm)
+-			amdgpu_dpm_enable_bapm(adev, adev->pm.ac_power);
++		if (apple_gmux_ac_event_access_allowed(
++			    adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX, active > 0)) {
++			if (adev->powerplay.pp_funcs &&
++			    adev->powerplay.pp_funcs->enable_bapm)
++				amdgpu_dpm_enable_bapm(adev, adev->pm.ac_power);
++
++			if (is_support_sw_smu(adev))
++				smu_set_ac_dc(adev->powerplay.pp_handle);
+ 
+-		if (is_support_sw_smu(adev))
+-			smu_set_ac_dc(adev->powerplay.pp_handle);
++		}
+ 
+ 		mutex_unlock(&adev->pm.mutex);
++		if (runtime_ref)
++			pm_runtime_put_autosuspend(adev->dev);
+ 	}
+ }
+ 
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_mst_types.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_mst_types.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include <linux/vmalloc.h>
++#include <linux/pm_runtime.h>
+ #include <drm/display/drm_dp_helper.h>
+ #include <drm/display/drm_dp_mst_helper.h>
+ #include <drm/drm_atomic.h>
+@@ -64,9 +65,33 @@
+ 	struct amdgpu_device *adev;
+ 	struct ddc_service *ddc;
+ 	uint8_t copy[16];
++	bool runtime_ref = false;
++	int pm_ret;
+ 
+ 	if (WARN_ON(msg->size > 16))
+ 		return -E2BIG;
++	ddc = TO_DM_AUX(aux)->ddc_service;
++	adev = ddc->ctx->driver_context;
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		if (!READ_ONCE(adev->gmux_resume_access)) {
++			if (!adev->dev)
++				return -ENODEV;
++			pm_ret = pm_runtime_get_if_active(adev->dev);
++			runtime_ref = pm_ret > 0;
++			if (!apple_gmux_aux_access_allowed(true, runtime_ref,
++							  false))
++				return -EBUSY;
++		} else if (!apple_gmux_aux_access_allowed(true, false, true)) {
++			return -EBUSY;
++		}
++		if (!apple_gmux_register_access_allowed(true,
++						       adev->no_hw_access,
++						       READ_ONCE(adev->gmux_hw_ready))) {
++			if (runtime_ref)
++				pm_runtime_put_noidle(adev->dev);
++			return -EBUSY;
++		}
++	}
+ 
+ 	payload.address = msg->address;
+ 	payload.data = msg->buffer;
+@@ -92,8 +117,6 @@
+ 	 * 1st sideband message transaction by return AUX_RET_ERROR_HPD_DISCON
+ 	 * aux transaction is succuess in such case, therefore bypass the error
+ 	 */
+-	ddc = TO_DM_AUX(aux)->ddc_service;
+-	adev = ddc->ctx->driver_context;
+ 	if (adev->dm.aux_hpd_discon_quirk) {
+ 		if (msg->address == DP_SIDEBAND_MSG_DOWN_REQ_BASE &&
+ 			operation_result == AUX_RET_ERROR_HPD_DISCON) {
+@@ -140,6 +163,8 @@
+ 	if (payload.reply[0])
+ 		drm_dbg_dp(adev_to_drm(adev), "AUX reply command not ACK: 0x%02x.",
+ 			payload.reply[0]);
++	if (runtime_ref)
++		pm_runtime_put_autosuspend(adev->dev);
+ 
+ 	return result;
+ }
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -7595,6 +7595,10 @@
+ 	if (amdgpu_dm_connector->base.connector_type != DRM_MODE_CONNECTOR_eDP)
+ 		return false;
+ 
++	/* A disconnected eDP link has no panel power-savings control to expose. */
++	if (!amdgpu_dm_connector->dc_link->edp_sink_present)
++		return false;
++
+ 	/* check for OLED panels */
+ 	if (amdgpu_dm_connector->bl_idx >= 0) {
+ 		struct drm_device *drm = amdgpu_dm_connector->base.dev;

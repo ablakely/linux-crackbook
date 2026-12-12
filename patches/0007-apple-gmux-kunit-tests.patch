@@ -1,0 +1,468 @@
+--- a/lib/kunit/Kconfig
++++ b/lib/kunit/Kconfig
+@@ -118,4 +118,11 @@
+ 
+ 	  If unsure, say N.
+ 
++config APPLE_GMUX_KUNIT_TEST
++	tristate "KUnit tests for Apple GMUX power transitions" if !KUNIT_ALL_TESTS
++	default KUNIT_ALL_TESTS
++	help
++	  Tests the checked GMUX power transition policy with mocked I/O and
++	  completion callbacks. These tests do not access GMUX hardware.
++
+ endif # KUNIT
+--- a/lib/kunit/Makefile
++++ b/lib/kunit/Makefile
+@@ -29,3 +29,5 @@
+ endif
+ 
+ obj-$(CONFIG_KUNIT_EXAMPLE_TEST) +=	kunit-example-test.o
++
++obj-$(CONFIG_APPLE_GMUX_KUNIT_TEST) += apple-gmux-power-test.o
+--- /dev/null
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -0,0 +1,443 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <kunit/test.h>
++#include <linux/apple-gmux.h>
++#include <linux/module.h>
++
++#include "../../drivers/platform/x86/apple-gmux-power.h"
++
++struct gmux_power_fake {
++	int clear_result[2];
++	int issue_result[2];
++	int wait_result[2];
++	bool issue_on[2];
++	bool wait_interruptible[2];
++	unsigned int clears;
++	unsigned int issues;
++	unsigned int waits;
++};
++
++struct gmux_route_fake {
++	u8 values[APPLE_GMUX_ROUTE_COUNT];
++	int fail_write;
++	int fail_rollback_write;
++	bool mismatch_forward_readback;
++	unsigned int writes;
++	unsigned int reads;
++};
++
++static int gmux_route_fake_read(void *context, unsigned int route, u8 *value)
++{
++	struct gmux_route_fake *fake = context;
++
++	if (fake->mismatch_forward_readback && fake->reads == 3) {
++		fake->reads++;
++		*value = fake->values[route] ^ 1;
++		return 0;
++	}
++	fake->reads++;
++	*value = fake->values[route];
++	return 0;
++}
++
++static int gmux_route_fake_write(void *context, unsigned int route, u8 value)
++{
++	struct gmux_route_fake *fake = context;
++	unsigned int call = fake->writes++;
++
++	if (call == fake->fail_write || call == fake->fail_rollback_write)
++		return -EIO;
++	fake->values[route] = value;
++	return 0;
++}
++
++static const struct apple_gmux_route_ops gmux_route_fake_ops = {
++	.read = gmux_route_fake_read,
++	.write = gmux_route_fake_write,
++};
++
++static void gmux_route_transaction_test(struct kunit *test)
++{
++	const u8 target[APPLE_GMUX_ROUTE_COUNT] = { 1, 2, 2 };
++	struct gmux_route_fake fake = {
++		.values = { 2, 3, 3 }, .fail_write = -1,
++		.fail_rollback_write = -1,
++	};
++	u8 old[APPLE_GMUX_ROUTE_COUNT];
++	int rollback_error;
++	bool rollback_attempted;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_route_transaction(
++		&gmux_route_fake_ops, &fake, target, old, &rollback_error,
++		&rollback_attempted), 0);
++	KUNIT_EXPECT_EQ(test, fake.values[0], (u8)1);
++	KUNIT_EXPECT_EQ(test, fake.values[1], (u8)2);
++	KUNIT_EXPECT_EQ(test, fake.values[2], (u8)2);
++	KUNIT_EXPECT_FALSE(test, rollback_attempted);
++
++	fake = (struct gmux_route_fake) {
++		.values = { 2, 3, 3 }, .fail_write = 1,
++		.fail_rollback_write = -1,
++	};
++	KUNIT_EXPECT_EQ(test, apple_gmux_route_transaction(
++		&gmux_route_fake_ops, &fake, target, old, &rollback_error,
++		&rollback_attempted), -EIO);
++	KUNIT_EXPECT_TRUE(test, rollback_attempted);
++	KUNIT_EXPECT_EQ(test, rollback_error, 0);
++	KUNIT_EXPECT_EQ(test, fake.values[0], (u8)2);
++	KUNIT_EXPECT_EQ(test, fake.values[1], (u8)3);
++	KUNIT_EXPECT_EQ(test, fake.values[2], (u8)3);
++
++	fake = (struct gmux_route_fake) {
++		.values = { 2, 3, 3 }, .fail_write = -1,
++		.fail_rollback_write = 4,
++		.mismatch_forward_readback = true,
++	};
++	KUNIT_EXPECT_EQ(test, apple_gmux_route_transaction(
++		&gmux_route_fake_ops, &fake, target, old, &rollback_error,
++		&rollback_attempted), -EIO);
++	KUNIT_EXPECT_TRUE(test, rollback_attempted);
++	KUNIT_EXPECT_EQ(test, rollback_error, -EIO);
++}
++
++static int gmux_fake_clear(void *context)
++{
++	struct gmux_power_fake *fake = context;
++	unsigned int call = fake->clears++;
++
++	return call < ARRAY_SIZE(fake->clear_result) ?
++		fake->clear_result[call] : 0;
++}
++
++static int gmux_fake_issue(void *context, bool on)
++{
++	struct gmux_power_fake *fake = context;
++	unsigned int call = fake->issues++;
++
++	if (call >= ARRAY_SIZE(fake->issue_result))
++		return -E2BIG;
++	fake->issue_on[call] = on;
++	return fake->issue_result[call];
++}
++
++static int gmux_fake_wait(void *context, bool interruptible)
++{
++	struct gmux_power_fake *fake = context;
++	unsigned int call = fake->waits++;
++
++	if (call >= ARRAY_SIZE(fake->wait_result))
++		return -E2BIG;
++	fake->wait_interruptible[call] = interruptible;
++	return fake->wait_result[call];
++}
++
++static const struct apple_gmux_power_ops gmux_fake_ops = {
++	.clear_status = gmux_fake_clear,
++	.issue = gmux_fake_issue,
++	.wait_ack = gmux_fake_wait,
++};
++
++struct gmux_pci_fake {
++	int fail_step;
++	int calls[5];
++	unsigned int call_count;
++};
++
++static int gmux_pci_fake_step(struct gmux_pci_fake *fake, int step)
++{
++	fake->calls[fake->call_count++] = step;
++	return fake->fail_step == step ? -EIO : 0;
++}
++
++static int gmux_pci_fake_d0(void *context)
++{
++	return gmux_pci_fake_step(context, 1);
++}
++
++static int gmux_pci_fake_identity(void *context)
++{
++	return gmux_pci_fake_step(context, 2);
++}
++
++static int gmux_pci_fake_restore(void *context)
++{
++	return gmux_pci_fake_step(context, 3);
++}
++
++static int gmux_pci_fake_enable(void *context)
++{
++	return gmux_pci_fake_step(context, 4);
++}
++
++static void gmux_pci_fake_master(void *context)
++{
++	gmux_pci_fake_step(context, 5);
++}
++
++static const struct apple_gmux_pci_resume_ops gmux_pci_fake_ops = {
++	.set_d0 = gmux_pci_fake_d0,
++	.check_identity = gmux_pci_fake_identity,
++	.restore_config = gmux_pci_fake_restore,
++	.enable = gmux_pci_fake_enable,
++	.set_master = gmux_pci_fake_master,
++};
++
++static void gmux_pci_resume_order_and_failures_test(struct kunit *test)
++{
++	struct gmux_pci_fake fake = {};
++	int step;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(&gmux_pci_fake_ops,
++						   &fake), 0);
++	KUNIT_EXPECT_EQ(test, fake.call_count, 5U);
++	for (step = 0; step < fake.call_count; step++)
++		KUNIT_EXPECT_EQ(test, fake.calls[step], step + 1);
++
++	for (step = 1; step <= 4; step++) {
++		fake = (struct gmux_pci_fake) { .fail_step = step };
++		KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(&gmux_pci_fake_ops,
++							   &fake), -EIO);
++		KUNIT_EXPECT_EQ(test, fake.call_count, (unsigned int)step);
++		KUNIT_EXPECT_NE(test, fake.calls[fake.call_count - 1], 5);
++	}
++	KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(NULL, &fake), -EINVAL);
++}
++
++static void gmux_power_success_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_ACK;
++	int recovery_error = -EINVAL;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, &recovery_error, NULL), 0);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_OFF_ACK);
++	KUNIT_EXPECT_EQ(test, fake.clears, 1U);
++	KUNIT_EXPECT_EQ(test, fake.issues, 1U);
++	KUNIT_EXPECT_EQ(test, fake.waits, 1U);
++	KUNIT_EXPECT_FALSE(test, fake.issue_on[0]);
++	KUNIT_EXPECT_TRUE(test, fake.wait_interruptible[0]);
++	KUNIT_EXPECT_EQ(test, recovery_error, 0);
++}
++
++static void gmux_power_observed_on_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_OBSERVED;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, NULL, NULL), 0);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_OFF_ACK);
++	KUNIT_EXPECT_EQ(test, fake.issues, 1U);
++	KUNIT_EXPECT_FALSE(test, fake.issue_on[0]);
++}
++
++static void gmux_hardware_identity_test(struct kunit *test)
++{
++	struct apple_gmux_pci_identity intel = {
++		.domain = 0, .bus = 0, .slot = 2, .function = 0,
++		.vendor = 0x8086, .device = 0x0d26,
++		.subsystem_vendor = 0x106b, .subsystem_device = 0x0148,
++		.class = 0x030000,
++	};
++	struct apple_gmux_pci_identity radeon = {
++		.domain = 0, .bus = 1, .slot = 0, .function = 0,
++		.vendor = 0x1002, .device = 0x6821,
++		.subsystem_vendor = 0x106b, .subsystem_device = 0x0149,
++		.class = 0x030000,
++	};
++
++	KUNIT_EXPECT_TRUE(test, apple_gmux_dmi_identity_matches(
++		"Apple Inc.", "MacBookPro11,5", "Mac-06F11F11946D27C5"));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_dmi_identity_matches(
++		"Apple Inc.", "MacBookPro11,4", "Mac-06F11F11946D27C5"));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_dmi_identity_matches(
++		"Apple Inc.", "MacBookPro11,5", "wrong-board"));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_dmi_identity_matches(NULL,
++		"MacBookPro11,5", "Mac-06F11F11946D27C5"));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_intel_identity_matches(&intel));
++	KUNIT_EXPECT_TRUE(test, apple_gmux_radeon_identity_matches(&radeon));
++
++	radeon.vendor = 0x1022;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_radeon_identity_matches(&radeon));
++	radeon.vendor = 0x1002;
++	radeon.subsystem_device = 0x0148;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_radeon_identity_matches(&radeon));
++	radeon.subsystem_device = 0x0149;
++	radeon.bus = 0;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_radeon_identity_matches(&radeon));
++	intel.subsystem_device = 0x0149;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_intel_identity_matches(&intel));
++}
++
++static void gmux_runtime_topology_test(struct kunit *test)
++{
++	struct apple_gmux_runtime_topology topology = {
++		.indexed = true,
++		.gpe = true,
++		.force_igd = true,
++		.default_igd = true,
++		.external_switchable = true,
++		.version_major = 4,
++		.version_minor = 0,
++		.version_release = 20,
++		.display = 2,
++		.ddc = 1,
++		.external = 2,
++	};
++
++	KUNIT_EXPECT_TRUE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.indexed = false;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.indexed = true;
++	topology.gpe = false;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.gpe = true;
++	topology.version_release = 19;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.version_release = 20;
++	topology.force_igd = false;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.force_igd = true;
++	topology.default_igd = false;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.default_igd = true;
++	topology.display = 3;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.display = 2;
++	topology.ddc = 2;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.ddc = 1;
++	topology.external_switchable = false;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.external_switchable = true;
++	topology.external = 3;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(NULL));
++}
++
++static void gmux_power_idempotence_and_unknown_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_UNKNOWN;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, NULL, NULL), -EAGAIN);
++	KUNIT_EXPECT_EQ(test, fake.clears, 0U);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_UNKNOWN);
++	state = APPLE_GMUX_STATE_OFF_ACK;
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, NULL, NULL), 0);
++	KUNIT_EXPECT_EQ(test, fake.clears, 0U);
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, true,
++			&gmux_fake_ops, &fake, NULL, NULL), 0);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_ON_ACK);
++}
++
++static void gmux_power_clear_failure_preserves_state_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = { .clear_result = { -ETIMEDOUT, 0 } };
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_ACK;
++	bool recovery_attempted = true;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, NULL, &recovery_attempted), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_ON_ACK);
++	KUNIT_EXPECT_EQ(test, fake.issues, 0U);
++	KUNIT_EXPECT_EQ(test, fake.clears, 1U);
++	KUNIT_EXPECT_FALSE(test, recovery_attempted);
++}
++
++static void gmux_power_partial_command_recovers_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {
++		.issue_result = { -ETIMEDOUT, 0 },
++	};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_ACK;
++	int recovery_error = -EINVAL;
++	bool recovery_attempted = false;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, &recovery_error,
++			&recovery_attempted), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_ON_ACK);
++	KUNIT_EXPECT_EQ(test, fake.issues, 2U);
++	KUNIT_EXPECT_FALSE(test, fake.issue_on[0]);
++	KUNIT_EXPECT_TRUE(test, fake.issue_on[1]);
++	KUNIT_EXPECT_EQ(test, fake.waits, 1U);
++	KUNIT_EXPECT_FALSE(test, fake.wait_interruptible[0]);
++	KUNIT_EXPECT_EQ(test, recovery_error, 0);
++	KUNIT_EXPECT_TRUE(test, recovery_attempted);
++}
++
++static void gmux_power_timeout_and_signal_recovery_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {
++		.wait_result = { -ERESTARTSYS, 0 },
++	};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_ACK;
++	int recovery_error;
++	bool recovery_attempted = false;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, &recovery_error,
++			&recovery_attempted), -ERESTARTSYS);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_ON_ACK);
++	KUNIT_EXPECT_EQ(test, fake.waits, 2U);
++	KUNIT_EXPECT_TRUE(test, fake.wait_interruptible[0]);
++	KUNIT_EXPECT_FALSE(test, fake.wait_interruptible[1]);
++	KUNIT_EXPECT_EQ(test, recovery_error, 0);
++	KUNIT_EXPECT_TRUE(test, recovery_attempted);
++
++	fake = (struct gmux_power_fake) {
++		.wait_result = { -ETIMEDOUT, 0 },
++	};
++	state = APPLE_GMUX_STATE_ON_ACK;
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, &recovery_error,
++			&recovery_attempted), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_ON_ACK);
++	KUNIT_EXPECT_EQ(test, recovery_error, 0);
++}
++
++static void gmux_power_recovery_failure_stays_unknown_test(struct kunit *test)
++{
++	struct gmux_power_fake fake = {
++		.clear_result = { 0, -EIO },
++		.wait_result = { -ETIMEDOUT, 0 },
++	};
++	enum apple_gmux_power_state state = APPLE_GMUX_STATE_ON_ACK;
++	int recovery_error;
++	bool recovery_attempted;
++
++	KUNIT_EXPECT_EQ(test, apple_gmux_power_transition(&state, false,
++			&gmux_fake_ops, &fake, &recovery_error,
++			&recovery_attempted), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, state, APPLE_GMUX_STATE_UNKNOWN);
++	KUNIT_EXPECT_EQ(test, recovery_error, -EIO);
++	KUNIT_EXPECT_TRUE(test, recovery_attempted);
++	KUNIT_EXPECT_EQ(test, fake.issues, 1U);
++	KUNIT_EXPECT_EQ(test, fake.waits, 1U);
++}
++
++static struct kunit_case apple_gmux_power_cases[] = {
++	KUNIT_CASE(gmux_route_transaction_test),
++	KUNIT_CASE(gmux_pci_resume_order_and_failures_test),
++	KUNIT_CASE(gmux_hardware_identity_test),
++	KUNIT_CASE(gmux_runtime_topology_test),
++	KUNIT_CASE(gmux_power_success_test),
++	KUNIT_CASE(gmux_power_observed_on_test),
++	KUNIT_CASE(gmux_power_idempotence_and_unknown_test),
++	KUNIT_CASE(gmux_power_clear_failure_preserves_state_test),
++	KUNIT_CASE(gmux_power_partial_command_recovers_test),
++	KUNIT_CASE(gmux_power_timeout_and_signal_recovery_test),
++	KUNIT_CASE(gmux_power_recovery_failure_stays_unknown_test),
++	{}
++};
++
++static struct kunit_suite apple_gmux_power_suite = {
++	.name = "apple-gmux-power-transition",
++	.test_cases = apple_gmux_power_cases,
++};
++kunit_test_suite(apple_gmux_power_suite);
++
++MODULE_LICENSE("GPL");
