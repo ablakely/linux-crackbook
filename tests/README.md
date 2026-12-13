@@ -4,6 +4,7 @@ Run the shell regressions from the repository root:
 
 ```sh
 bash -n PKGBUILD scripts/*.sh tests/*.sh
+tests/test-display-wake-collector-bounds.sh
 scripts/check-static.sh
 tests/test-grub-entry-generator.sh
 tests/test-pci-vendor-identities.sh
