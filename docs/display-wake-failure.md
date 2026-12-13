@@ -61,21 +61,16 @@ The relevant upstream review search found generic AMDGPU Display Core work, but 
 
 ## Next useful evidence
 
-On the known-good revision-2 setup only, capture the following immediately before and after a controlled display sleep/wake reproduction:
+On the known-good revision-2 setup only, capture diagnostics immediately before the display sleep/wake attempt and again after a failure, before restarting Xorg:
 
 ```sh
-cat /proc/cmdline
-cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
-cat /sys/bus/pci/devices/0000:01:00.0/power/control
-cat /sys/kernel/debug/vgaswitcheroo/switch
-grep -H . /sys/class/drm/card*-*/status /sys/class/drm/card*-*/enabled 2>/dev/null
-xrandr --listproviders
-xrandr --query
-journalctl -k -b --since '5 minutes ago'
-journalctl -b --since '5 minutes ago' | grep -E 'Xorg|i3|amdgpu|DRM|DPMS|sleep|wake'
+scripts/collect-display-wake-diagnostics.sh before
+# Reproduce display sleep/wake. If the desktop freezes, collect from its VT
+# or an existing SSH session before restarting Xorg:
+scripts/collect-display-wake-diagnostics.sh failed
 ```
 
-Also record connector names, provider IDs, `xrandr --verbose` output, whether HDMI audio is active, the monitor's selected input/power state, exact sleep and wake timestamps, and whether the internal panel alone can reproduce the error. Save the complete `journalctl -k` interval, Xorg log, and the `xrandr --verbose` output before attempting Xorg restart. If DRM debug state is already enabled, include connector mode lists and CRTC/connector assignments. This procedure is read-only with respect to kernel/device controls; it does not toggle PCI power or GMUX. Avoid adding another `drm.debug` boot override until preserving enough log buffer and reviewing its noise/overhead.
+The helper saves the command line, PCI IDs and runtime status, switcheroo state, connector status/enabled/DPMS/modes, any readable DRM atomic state, ten minutes of journals, Xorg logs, and bounded `xrandr` provider/query output. It does not change kernel parameters, PCI power settings, connector state, DPMS, or GMUX; all writes go to the selected capture directory. Run it from the active Xorg session to get `xrandr` data. Also record whether HDMI audio is active, monitor input/power state, exact sleep/wake times, and whether the internal panel alone reproduces the error. If DRM debug state is already enabled, preserve it; do not add another `drm.debug` boot override before saving logs and reviewing noise/overhead.
 
 ## Status
 

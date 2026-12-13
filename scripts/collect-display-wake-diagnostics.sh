@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Read-only capture helper for the MacBookPro11,5 Radeon display-wake issue.
+set -uo pipefail
+
+label=${1:-capture}
+if [[ ! $label =~ ^[A-Za-z0-9._-]{1,32}$ ]]; then
+	echo 'label must contain 1-32 letters, digits, dot, underscore, or dash' >&2
+	exit 2
+fi
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out=${2:-${HOME:-.}/crackbook-display-wake-${label}-${stamp}}
+if ! mkdir -m 700 -- "$out"; then
+	echo "cannot create capture directory: $out" >&2
+	exit 1
+fi
+
+capture() {
+	local name=$1
+	local command_status
+	shift
+	{
+		printf 'command:'
+		printf ' %q' "$@"
+		printf '\n'
+		if command -v "$1" >/dev/null 2>&1; then
+			"$@"
+			command_status=$?
+			printf '\nexit status: %d\n' "$command_status"
+		else
+			printf 'unavailable: %s\n' "$1"
+		fi
+	} >"$out/$name.txt" 2>&1
+}
+
+{
+	printf 'label=%s\n' "$label"
+	printf 'captured_utc=%s\n' "$stamp"
+	printf 'hostname=%s\n' "$(hostname 2>/dev/null || echo unknown)"
+	printf 'kernel=%s\n' "$(uname -r 2>/dev/null || echo unknown)"
+	printf 'display=%s\n' "${DISPLAY:-unset}"
+	printf 'boot_id='
+	cat /proc/sys/kernel/random/boot_id 2>/dev/null || true
+} >"$out/metadata.txt"
+
+capture kernel-command-line cat /proc/cmdline
+capture gpu-pci lspci -nnvv -s 00:01.0 -s 00:02.0 -s 01:00.0 -s 01:00.1
+capture switcheroo cat /sys/kernel/debug/vgaswitcheroo/switch
+capture recent-kernel-journal journalctl -k -b --no-pager --since '10 minutes ago'
+capture recent-system-journal journalctl -b --no-pager --since '10 minutes ago'
+
+{
+	for device in 0000:00:02.0 0000:01:00.0 0000:01:00.1; do
+		base=/sys/bus/pci/devices/$device
+		printf '\n[%s]\n' "$device"
+		for property in vendor device subsystem_vendor subsystem_device power/control \
+			power/runtime_status power/runtime_suspended_time; do
+			if [[ -r $base/$property ]]; then
+				printf '%s=' "$property"
+				cat "$base/$property"
+			fi
+		done
+	done
+} >"$out/pci-runtime-status.txt" 2>&1
+
+{
+	for connector in /sys/class/drm/card*-*; do
+		[[ -e $connector ]] || continue
+		printf '\n[%s]\n' "${connector##*/}"
+		for property in status enabled dpms modes; do
+			if [[ -r $connector/$property ]]; then
+				printf '%s:\n' "$property"
+				cat "$connector/$property"
+			fi
+		done
+	done
+} >"$out/drm-connectors.txt" 2>&1
+
+if [[ -r /sys/kernel/debug/dri/0/state || -r /sys/kernel/debug/dri/1/state ]]; then
+	{
+		for state in /sys/kernel/debug/dri/*/state; do
+			[[ -r $state ]] || continue
+			printf '\n[%s]\n' "$state"
+			cat "$state"
+		done
+	} >"$out/drm-atomic-state.txt" 2>&1
+fi
+
+if [[ -n ${DISPLAY:-} ]]; then
+	capture xrandr-providers timeout 5s xrandr --listproviders
+	capture xrandr-query timeout 5s xrandr --query
+	capture xrandr-verbose timeout 10s xrandr --verbose
+else
+	printf 'DISPLAY is unset; run from the Xorg session for xrandr output.\n' >"$out/xrandr-unavailable.txt"
+fi
+
+user_home=${HOME:-.}
+for logfile in "$user_home"/.local/share/xorg/Xorg.0.log /var/log/Xorg.0.log; do
+	if [[ -r $logfile ]]; then
+		name=$(printf '%s' "$logfile" | tr '/' '_')
+		tail -n 3000 -- "$logfile" >"$out/${name}.txt" 2>&1
+	fi
+done
+
+printf 'capture directory: %s\n' "$out"
+printf 'This helper only reads diagnostics and writes files in the capture directory.\n'
