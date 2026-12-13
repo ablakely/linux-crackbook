@@ -22,3 +22,4 @@ edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76  patches/0010-a
 5af40fa98480a7309bd165286a01c5904e73ecda9b5a385bf5eefa987ae0fb51  patches/0016-amdgpu-gmux-postclose-access-test.patch
 bf94975de6503daeb91e2fccbfb25f2ed85a530d8954e81a8f5069a28e472fdb  patches/0017-amdgpu-gmux-suspend-rollback-error.patch
 1515e94b80cd5f08972ba63f470d482165a38b37754017a8273f72c8780f546e  patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
+ad9ea3221cabc8f74efdd3884c5b89015390fd6df29fa646388532f0e73ad6a0  patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch

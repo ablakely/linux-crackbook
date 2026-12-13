@@ -10,6 +10,7 @@ tests/test-pci-vendor-identities.sh
 tests/test-switcheroo-gmux-domain.sh
 tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
+tests/test-gmux-internal-client-gate.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
 ```
 
@@ -35,3 +36,5 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 `test-gmux-suspend-rollback-error.sh` inspects the cumulative patched production runtime-suspend callback. It ensures the PCI D3hot transition rollback-failure branch remains quarantined and returns an error rather than reporting successful suspension. It is a source regression, not execution of the PM callback or a hardware transition.
 
 `test-gmux-open-file-gate.sh` inspects the actual patched AMDGPU open, runtime-suspend, system-sleep prepare, release, and postclose functions. It requires the PM reference before delayed IB-test work, transfer into each successful per-file context, retention through DRM/AMDGPU cleanup, a file-list suspend guard, and a system-sleep veto while PM users remain. It does not execute callbacks, validate PM-core usage accounting, or cover forced removal/device-loss behavior.
+
+`test-gmux-internal-client-gate.sh` checks the production runtime-suspend callback reads both DRM user and internal-client lists while holding `filelist_mutex`. This is a static source regression; it does not execute fbdev client operations or prove that an internal client has no outstanding GPU work.

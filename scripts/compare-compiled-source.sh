@@ -34,6 +34,7 @@ series=(
   patches/0016-amdgpu-gmux-postclose-access-test.patch
   patches/0017-amdgpu-gmux-suspend-rollback-error.patch
   patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
+  patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u

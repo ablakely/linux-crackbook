@@ -34,6 +34,10 @@ System-wide sleep does not necessarily honor runtime usage counts. Patch 0018 th
 
 The prior patch 0015 behavior remains as a conservative secondary guard for UVD/VCE close jobs if an unexpected PM/device-loss state makes `gmux_runtime_ref` unavailable. It does not make the remaining cleanup safe in such a state. Forced PCI removal, system suspend/resume interaction, PM-core error bookkeeping, and device-loss cleanup still lack a verified contract. Keep runtime-PM physical activation blocked until those paths are source-reviewed and production-path tested or explicitly excluded by a sound kernel invariant.
 
+## DRM internal clients
+
+Linux 6.18.67's `drm_client_open()` allocates an internal `drm_file` and adds it to `drm_device::filelist_internal` under the same `filelist_mutex`; it does not call AMDGPU's userspace `.open` callback and is not counted by `gmux_runtime_users`. AMDGPU calls `drm_client_setup()` when its connector list is nonempty, which can retain a fbdev client for the device lifetime even when no external output is currently connected. Patch 0019 checks both `filelist` and `filelist_internal` under `filelist_mutex` before runtime suspend. This is fail-closed: if the Radeon registers a persistent fbdev client, runtime suspend may remain unavailable for the whole boot. That behavior must be observed on the actual candidate; the source guard does not establish that internal clients are otherwise idle or safe while hardware is off. Do not remove the gate based only on an unplugged-display assertion.
+
 ## Independent suspend rollback defect fixed
 
 The cumulative source also returned success from the GMUX runtime-suspend callback when the PCI D3hot transition failed and the driver's rollback failed. That could tell switcheroo and the PM core that suspension completed despite the driver being quarantined. Patch 0017 changes the result to the original transition error, preserving the existing not-ready/no-hardware-access quarantine and preventing the switcheroo layer from treating the callback as a successful suspend. A source regression checks this production branch; runtime PM behavior remains unexecuted.

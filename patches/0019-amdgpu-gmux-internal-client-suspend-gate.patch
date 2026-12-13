@@ -1,0 +1,17 @@
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -3006,11 +3006,12 @@
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
+ 		mutex_lock(&drm_dev->filelist_mutex);
+ 		ret = apple_gmux_runtime_pm_busy_gate(
+-			!list_empty(&drm_dev->filelist));
++			!list_empty(&drm_dev->filelist) ||
++			!list_empty(&drm_dev->filelist_internal));
+ 		mutex_unlock(&drm_dev->filelist_mutex);
+ 		if (ret) {
+ 			dev_dbg(dev,
+-				"GMUX runtime suspend refused while DRM files remain open\n");
++				"GMUX runtime suspend refused while DRM files or internal clients remain\n");
+ 			return ret;
+ 		}
+ 	}
