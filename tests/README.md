@@ -13,6 +13,7 @@ tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
 tests/test-gmux-system-sleep-gate.sh
 tests/test-amd-dc-status-mapping.sh
+tests/test-gmux-suspend-static-blockers.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
@@ -45,6 +46,8 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 
 `test-gmux-system-sleep-gate.sh` checks active GMUX client lifetimes are revalidated in the PM `prepare`, `suspend`, `freeze`, and `poweroff` callbacks. This is a static callback-wiring check; it does not execute system-sleep transitions or validate PM-core locking.
 
-`test-amd-dc-status-mapping.sh` checks the pinned AMD Display Core enum value, human-readable status string, DP/virtual-only link-settings failure branch, `dc_state_add_stream()` warning path, and source wiring from connector mode probing through temporary DC stream validation. It also checks active stream selection by atomic connector CRTC state. It guards source interpretation for the owner-reported display-wake log; it does not identify the physical stream, reproduce DPMS behavior, or validate a fix.
+`test-amd-dc-status-mapping.sh` checks the pinned AMD Display Core enum value, human-readable status string, DP/virtual-only link-settings failure branch, `dc_state_add_stream()` warning path, connector mode probing through temporary DC stream validation, and atomic `dm_update_crtc_state()` connector selection through stream addition. It guards source interpretation for the owner-reported display-wake log; it does not identify the physical stream, reproduce DPMS behavior, or validate a fix.
+
+`test-gmux-suspend-static-blockers.sh` checks the pinned config/source path from AMDGPU probe through the configured fbdev DRM client's persistent internal-list membership, plus the current connector-connected and AMDGPU runtime-PM policy gates. It records a source-derived expectation that this configuration will remain runtime-busy; it does not execute the callbacks or confirm actual CrackBook runtime behavior.
 
 `test-patch-series-audit.sh` covers ordered patch application, already-present upstream changes, and conflicting drift. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. The companion scripts never fetch moving refs or modify the supplied packaging checkout. They do not replace signature verification, full Arch PKGBUILD review, candidate compilation, or package qualification.

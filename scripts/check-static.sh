@@ -67,4 +67,7 @@ fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
 	"$root/tests/test-amd-dc-status-mapping.sh" "$root/build/kunit-source"
 fi
+if [[ -s "$root/build/kunit-source/drivers/gpu/drm/clients/drm_fbdev_client.c" ]]; then
+	"$root/tests/test-gmux-suspend-static-blockers.sh" "$root/build/kunit-source"
+fi
 echo 'Static guards, default-disabled parameter, VGA export, and package naming verified.'

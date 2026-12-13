@@ -49,11 +49,11 @@ The GRUB generator regression suite covers argument newline/CR rejection, valid 
 
 | Evidence/check | Coverage | Result / limit |
 | --- | --- | --- |
-| `test-amd-dc-status-mapping.sh` against the pinned cumulative 6.18.67 source | DC enum 28/name; DP link-settings failure path; connector `mode_valid` to temporary stream validation; active stream connector-to-CRTC selection | PASS as source regression. Establishes that eDP can be validated without a CRTC; does not identify the physical failing stream or reproduce wake behavior |
-| Owner DRM snapshot after Xorg restart | Intel eDP-1 scanout and Radeon HDMI-A-3 scanout simultaneously; Radeon eDP-2 connected but unassigned | Owner-confirmed recovered steady-state PASS. It is not the failed atomic candidate snapshot |
+| `test-amd-dc-status-mapping.sh` against the pinned cumulative 6.18.67 source | DC enum 28/name; DP versus HDMI signal branch; `mode_valid` temporary-state path; atomic `dm_update_crtc_state()` connector-to-CRTC selection and stream addition | PASS as source regression. Confirms both possible construction paths in source; does not identify which ran on CrackBook or reproduce wake behavior |
+| Owner DRM snapshot after Xorg restart | Intel eDP-1 scanout: 2880x1800, 337750 kHz, 2880x2880 primary framebuffer at source offset `0x1080`; Radeon HDMI-A-3 scanout: 1920x1080/60, 148500 kHz, XR24 linear; Radeon eDP-2 connected but unassigned | Owner-confirmed recovered steady-state PASS. It is not the failed pre-restart atomic/mode-validation candidate snapshot |
 | Owner display sleep/wake | Desktop freezes after wake; pointer and VTs remain responsive; restarting Xorg recovers | Owner-confirmed FAIL. The exact triggering commit/path remains unknown |
 
-This issue occurred on revision 2 without experimental GMUX runtime-PM arguments. The same `dc_state_add_stream` warning can arise from connector `mode_valid` probing: the connected, unassigned Radeon eDP-2 is therefore a plausible candidate even though it has no active CRTC in the later recovered state. Do not disable it globally; Radeon-routed recovery needs it. Keep this investigation separate from runtime-PM qualification and see `docs/display-wake-failure.md`.
+This issue occurred on revision 2 without experimental GMUX runtime-PM arguments. The same `dc_state_add_stream` warning can arise from connector `mode_valid` probing, which constructs a temporary DC state. The connected, unassigned Radeon eDP-2 is therefore a plausible probe candidate even though it had no active CRTC in the later recovered state. This does not prove it caused the freeze or was in the failed wake atomic state; Reverse PRIME/HDMI state restoration remains another possibility. Do not disable eDP globally; Radeon-routed recovery needs it. Keep this investigation separate from runtime-PM qualification and see `docs/display-wake-failure.md`.
 
 ## Physical qualification gates (not performed)
 

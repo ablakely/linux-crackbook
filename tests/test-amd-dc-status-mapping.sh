@@ -57,6 +57,9 @@ def body(source, signature):
                 return source[opening:pos + 1]
     raise AssertionError(f"unterminated function: {signature}")
 
+dp_signal = body(signals, "static inline bool dc_is_dp_signal(")
+assert "SIGNAL_TYPE_HDMI_TYPE_A" not in dp_signal
+
 mode_valid = body(dm, "enum drm_mode_status amdgpu_dm_connector_mode_valid(")
 assert "create_validate_stream_for_sink(" in mode_valid
 validate = body(dm, "create_validate_stream_for_sink(")
@@ -67,6 +70,10 @@ assert "dc_state_add_stream(dc, dc_state, stream)" in validate_context
 match_connector = body(dm, "struct drm_connector *\namdgpu_dm_find_first_crtc_matching_connector(")
 assert "crtc_from_state = new_con_state->crtc;" in match_connector
 assert "if (crtc_from_state == crtc)" in match_connector
+atomic_update = body(dm, "static int dm_update_crtc_state(")
+assert "amdgpu_dm_find_first_crtc_matching_connector(state, crtc)" in atomic_update
+assert "create_validate_stream_for_sink(connector," in atomic_update
+assert "dc_state_add_stream(" in atomic_update
 
 print("PASS: status 28 source mapping and paths show eDP mode probing can add a temporary DC stream without a CRTC; active atomic stream selection matches connector CRTC state")
 PY
