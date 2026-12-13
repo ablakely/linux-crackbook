@@ -63,6 +63,10 @@ grep -Fq 'GPU access unavailable; skipping KMS hardware shutdown' \
 	"$root/patches/0023-amdgpu-skip-kms-shutdown-on-device-loss.patch"
 grep -Fq 'complete_all(&adev->gmux_remove_done)' \
 	"$root/patches/0024-amdgpu-gmux-release-remove-serialization.patch"
+grep -Fq 'amdgpu_irq_quiesce(adev)' \
+	"$root/patches/0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch"
+grep -Fq 'skipping IP state changes' \
+	"$root/patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then

@@ -20,3 +20,15 @@ Project patches are intended for the Linux kernel tree and are distributed under
 16. `0016-amdgpu-gmux-postclose-access-test.patch` tests the helper that gates those close jobs. It does not invoke the complete DRM postclose callback or qualify hardware behavior.
 
 Arch's three downstream patches are retrieved unchanged from packaging commit `94fc7f3e6f8cd776601103fbf2e679bb5882c30f` and retain their original text and hashes.
+
+17. `0017-amdgpu-gmux-suspend-rollback-error.patch` keeps a failed PCI transition/rollback from being reported as a successful suspend.
+18. `0018-amdgpu-gmux-open-file-cleanup-gate.patch` retains PM references over DRM file lifetime and prevents ordinary PM from racing close cleanup; this is intentionally conservative and currently prevents practical idle power-off with persistent desktop DRM fds.
+19. `0019-amdgpu-gmux-internal-client-suspend-gate.patch` includes internal DRM clients in the fail-closed suspend gate; the configured fbdev client may keep it busy for the whole boot.
+20. `0020-amdgpu-gmux-system-sleep-client-gate.patch` rejects system sleep while GMUX-managed client lifetimes remain active.
+21. `0021-fbcon-select-registered-handoff.patch` adds a generic fbcon handoff from an unmapped unregistering framebuffer to another registered framebuffer; the qualified boot workaround remains until physical validation.
+22. `0022-amdgpu-dm-guard-irq-on-gmux-loss.patch` gates selected DM IRQ set/ack/dispatch and queued low-priority callbacks after access loss.
+23. `0023-amdgpu-skip-kms-shutdown-on-device-loss.patch` skips the top-level atomic KMS shutdown after hardware access is quarantined while retaining managed DRM cleanup.
+24. `0024-amdgpu-gmux-release-remove-serialization.patch` serializes GMUX DRM closes and PCI removal across DRM unplug.
+25. `0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch` guards the top-level IH handler and deferred IH workers, then synchronizes/cancels them before IP teardown removes callbacks. It does not prove all DM/IP teardown callbacks hardware-safe.
+
+26. `0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch` skips IP clock/power-ungate callbacks on the GMUX no-access teardown path and drains IRQ/IH first. It closes only that ordering gap; other teardown callbacks and concurrent work still require review.

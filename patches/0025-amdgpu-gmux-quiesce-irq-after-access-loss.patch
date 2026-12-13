@@ -1,0 +1,107 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 25/25] drm/amdgpu: drain GMUX-lost interrupt work before IP teardown
+
+When GMUX readiness has been lost, the top-level interrupt handler and
+deferred IH workers must not read the GPU's interrupt registers. Reject new
+IH processing after the no-access quarantine is published, synchronize the
+host IRQ and drain already queued IH work before IP teardown unregisters
+its callbacks. Keep normal interrupt handling unchanged for other modes.
+
+This is source-level removal hardening; it does not prove all Display Core
+callbacks, PCI state, or physical power transitions safe.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
+@@ -168,6 +168,10 @@
+ 	struct amdgpu_device *adev = drm_to_adev(dev);
+ 	irqreturn_t ret;
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev))
++		return IRQ_NONE;
++
+ 	ret = amdgpu_ih_process(adev, &adev->irq.ih);
+ 	if (ret == IRQ_HANDLED)
+ 		pm_runtime_mark_last_busy(dev->dev);
+@@ -189,6 +193,10 @@
+ 	struct amdgpu_device *adev = container_of(work, struct amdgpu_device,
+ 						  irq.ih1_work);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev))
++		return;
++
+ 	amdgpu_ih_process(adev, &adev->irq.ih1);
+ }
+ 
+@@ -204,6 +212,10 @@
+ 	struct amdgpu_device *adev = container_of(work, struct amdgpu_device,
+ 						  irq.ih2_work);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev))
++		return;
++
+ 	amdgpu_ih_process(adev, &adev->irq.ih2);
+ }
+ 
+@@ -219,7 +231,27 @@
+ 	struct amdgpu_device *adev = container_of(work, struct amdgpu_device,
+ 						  irq.ih_soft_work);
+ 
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev))
++		return;
++
+ 	amdgpu_ih_process(adev, &adev->irq.ih_soft);
++}
++
++/*
++ * Blocked IH entry points reject new work after the GMUX access-loss flag is
++ * published. Drain any handler that passed its guard before teardown, then
++ * cancel deferred IH consumers before IP teardown releases their callbacks.
++ */
++void amdgpu_irq_quiesce(struct amdgpu_device *adev)
++{
++	if (!adev->irq.installed)
++		return;
++
++	synchronize_irq(adev->irq.irq);
++	cancel_work_sync(&adev->irq.ih1_work);
++	cancel_work_sync(&adev->irq.ih2_work);
++	cancel_work_sync(&adev->irq.ih_soft_work);
+ }
+ 
+ /**
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.h
+@@ -121,6 +121,7 @@
+ extern const int node_id_to_phys_map[NODEID_MAX];
+ 
+ void amdgpu_irq_disable_all(struct amdgpu_device *adev);
++void amdgpu_irq_quiesce(struct amdgpu_device *adev);
+ 
+ int amdgpu_irq_init(struct amdgpu_device *adev);
+ void amdgpu_irq_fini_sw(struct amdgpu_device *adev);
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -5122,6 +5122,17 @@
+ 
+ 	amdgpu_device_set_pg_state(adev, AMD_PG_STATE_UNGATE);
+ 	amdgpu_device_set_cg_state(adev, AMD_CG_STATE_UNGATE);
++
++	/*
++	 * A failed GMUX resume leaves physical access unknown. Stop and drain
++	 * host-side IH entry points before IP teardown removes their handlers.
++	 */
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev)) {
++		dev_warn(adev->dev,
++			 "GMUX access unavailable; quiescing host IRQ and IH work\n");
++		amdgpu_irq_quiesce(adev);
++	}
+ 
+ 	/* disable all interrupts */
+ 	amdgpu_irq_disable_all(adev);

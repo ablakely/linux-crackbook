@@ -23,16 +23,18 @@ csa=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_csa.c
 seq64=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_seq64.c
 vce=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
 uvd=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd"; do
+irq=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
+irq_header=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.h
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd = \
+drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd, irq, irq_header = \
     (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
@@ -64,6 +66,18 @@ fini_fence = fence[fence_start:fence_end]
 assert "!drm_dev_is_unplugged(adev_to_drm(adev))" in fini_fence
 assert "amdgpu_fence_driver_force_completion(ring, NULL);" in fini_fence
 
+# Quarantine IH register reads and drain IRQ/work callbacks before IP teardown
+# removes registered display handlers.
+assert fini.index("amdgpu_irq_quiesce(adev);") < fini.index("amdgpu_irq_disable_all(adev);")
+assert fini.index("amdgpu_irq_quiesce(adev);") < fini.index("amdgpu_device_ip_fini_early(adev);")
+quarantine_branch = fini.index("if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&")
+quiesce = fini.index("amdgpu_irq_quiesce(adev);", quarantine_branch)
+pg_ungate = fini.index("amdgpu_device_set_pg_state(adev, AMD_PG_STATE_UNGATE);")
+cg_ungate = fini.index("amdgpu_device_set_cg_state(adev, AMD_CG_STATE_UNGATE);")
+assert quiesce < pg_ungate < cg_ungate
+assert fini.rfind("} else {", quarantine_branch, pg_ungate) != -1
+assert fini.index("amdgpu_device_skip_hw_access(adev)", quarantine_branch) < quiesce
+
 skip_start = device.index("bool amdgpu_device_skip_hw_access(")
 skip_end = device.index("uint32_t amdgpu_device_rreg(", skip_start)
 skip = device[skip_start:skip_end]
@@ -89,6 +103,18 @@ def function_body(source, signature):
             if depth == 0:
                 return source[opening:pos + 1]
     raise AssertionError(f"unterminated function: {signature}")
+
+irq_entry = function_body(irq, "static irqreturn_t amdgpu_irq_handler(")
+assert irq_entry.index("amdgpu_device_skip_hw_access(adev)") < irq_entry.index("amdgpu_ih_process(")
+for signature in ("static void amdgpu_irq_handle_ih1(",
+                 "static void amdgpu_irq_handle_ih2(",
+                 "static void amdgpu_irq_handle_ih_soft("):
+    worker = function_body(irq, signature)
+    assert worker.index("amdgpu_device_skip_hw_access(adev)") < worker.index("amdgpu_ih_process(")
+quiesce = function_body(irq, "void amdgpu_irq_quiesce(")
+assert quiesce.index("synchronize_irq(") < quiesce.index("cancel_work_sync(&adev->irq.ih1_work)")
+assert quiesce.index("cancel_work_sync(&adev->irq.ih1_work)") < quiesce.index("cancel_work_sync(&adev->irq.ih_soft_work)")
+assert "void amdgpu_irq_quiesce(struct amdgpu_device *adev);" in irq_header
 
 for name in ("si_pcie_rreg", "si_pcie_wreg", "si_pciep_rreg", "si_pciep_wreg",
              "si_smc_rreg", "si_smc_wreg", "si_uvd_ctx_rreg", "si_uvd_ctx_wreg"):
@@ -223,6 +249,7 @@ for release in ("encoder->funcs->destroy(encoder)", "drm_connector_put(connector
     assert release in cleanup, release
 
 print("PASS: failed-resume remove ordering, GMUX close/remove serialization, KMS shutdown skip, fence completion, and common MMIO quarantine are wired")
+print("PASS: GMUX access-loss IRQ and IH workers are gated and drained before IP handler teardown")
 print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
 print("PARTIAL: VM finalization still waits on fences and releases BO/VMID state; patch 0024 orders late closes after fini_hw, but callback execution and fence lifetime remain untested")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")

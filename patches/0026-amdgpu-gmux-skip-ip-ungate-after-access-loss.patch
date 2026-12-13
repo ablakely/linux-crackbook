@@ -1,0 +1,41 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 26/26] drm/amdgpu: skip IP callbacks after GMUX access loss
+
+When GMUX resume has left hardware access uncertain, fini_hw must not
+invoke clock/power-gating IP callbacks before quiescing interrupt
+consumers. Skip those callbacks and drain host IRQ/deferred IH work before
+any IP teardown. Keep normal teardown unchanged when hardware access is
+available.
+
+This narrows one failed-resume teardown path; other IP/display callbacks
+and physical state remain unqualified.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -5120,18 +5120,19 @@
+ 		amdgpu_virt_fini_data_exchange(adev);
+ 	}
+ 
+-	amdgpu_device_set_pg_state(adev, AMD_PG_STATE_UNGATE);
+-	amdgpu_device_set_cg_state(adev, AMD_CG_STATE_UNGATE);
+-
+ 	/*
+ 	 * A failed GMUX resume leaves physical access unknown. Stop and drain
+-	 * host-side IH entry points before IP teardown removes their handlers.
++	 * host-side IH entry points before any IP callback or teardown can touch
++	 * hardware or remove their handlers.
+ 	 */
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+ 	    amdgpu_device_skip_hw_access(adev)) {
+ 		dev_warn(adev->dev,
+-			 "GMUX access unavailable; quiescing host IRQ and IH work\n");
++			 "GMUX access unavailable; skipping IP state changes and quiescing IRQ/IH work\n");
+ 		amdgpu_irq_quiesce(adev);
++	} else {
++		amdgpu_device_set_pg_state(adev, AMD_PG_STATE_UNGATE);
++		amdgpu_device_set_cg_state(adev, AMD_CG_STATE_UNGATE);
+ 	}
+ 
+ 	/* disable all interrupts */
