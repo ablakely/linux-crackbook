@@ -64,3 +64,16 @@ Decision: do not import the pending mailing-list driver series or any firmware b
 - applesmc implementation: [patch 3/3](https://lists.openwall.net/linux-kernel/2026/09/30/3194), Message-ID `<20260930222650.1883805-4-jordan@brough.org>`. It uses BCLM for the charge cutoff, treats BFCL as optional MagSafe LED behavior, checks BCLM readback, and proposes `charge_control_end_threshold` through power-supply extension hooks.
 - The v3 cover reports charging-limit tests on MacBookAir6,2 and MacBookPro13,1, not MacBookPro11,5. It notes 20 works and 10 is rejected on tested hardware, but the exact lower bound is unknown. Do not apply that range to CrackBook without accepted upstream semantics and separate hardware evidence.
 - Current pinned Linux 6.18.67 `drivers/hwmon/applesmc.c` has the indexed read interface but contains no BCLM/BFCL charge-threshold implementation. A read-only check of current mainline's applesmc source also found no BCLM support as of 2026-12-13; re-check before any future backport.
+# AMDGPU per-file teardown after device unplug
+
+- Jesse Zhang, `[PATCH 2/2] drm/amdgpu/userq: tear down the user queues of an unplugged device's file`, AMD-GFX, 2026-12-02.
+- Immutable message identifier: `<20261202030907.3918643-2-Jesse.Zhang@amd.com>`.
+- Archive: <https://lore-kernel.gnuweeb.org/amd-gfx/20261202030907.3918643-2-Jesse.Zhang%40amd.com/>.
+- This is an email patch, not a Git commit. No code from the series is included in this project. The full patch and its dependencies require review against the pinned source before any backport; its queue-unplug path is not exercised by the MacBookPro11,5 CHIP_VERDE implementation.
+
+## AMDGPU unplug finalization and file-close fence lifetime
+
+- The accepted `drm/amdgpu: Split amdgpu_device_fini into early and late` change is commit `72c8c97b1522ce7ed1789a42fc9828784ebb5e23`. It separates hardware teardown during PCI removal from software teardown at the final DRM reference; the corresponding [commit record](https://git.ti.com/cgit/android/kernel/commit/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c?id=72c8c97b1522ce7ed1789a42fc9828784ebb5e23) includes the upstream Link trailer. Linux 6.18.67 already uses the resulting `fini_hw` / `fini_sw` arrangement. That lifetime split does not make its hardware-finalization callbacks safe when indexed GMUX readiness is unknown.
+- A proposed `amdgpu_ctx_mgr_wait_idle()` before GEM/VM teardown and maintainer reply are archived at [AMD-GFX message 143320](https://www.mail-archive.com/amd-gfx%40lists.freedesktop.org/msg143320.html). Christian König rejected the extra context-wide HW fence wait, noting that TTM page-table BO lifetime must already be fence-safe. This proposal is not imported; consult the pinned TTM reservation-fence implementation before adding any wait or deferred cleanup behavior.
+- The current source observation is in `docs/runtime-pm-failed-resume-audit.md`: TTM checks reservation fences and defers non-idle BO release; the late TTM device finalizer drains its workqueue. This is a source-derived lifetime mechanism, not proof that every GMUX-unready remove path or AMD Display Core operation is safe.
+
