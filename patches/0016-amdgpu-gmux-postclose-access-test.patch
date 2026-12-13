@@ -1,0 +1,38 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 16/16] kunit: cover GMUX postclose resume failure policy
+
+Exercise the helper used by AMDGPU postclose to decide whether UVD/VCE close
+jobs may submit hardware commands after runtime-PM resume. This is helper
+coverage; it does not execute the DRM postclose callback or physical hardware.
+
+--- a/lib/kunit/apple-gmux-power-test.c
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -228,6 +228,20 @@
+ 								  false));
+ }
+ 
++static void gmux_client_cleanup_access_test(struct kunit *test)
++{
++	KUNIT_EXPECT_TRUE(test,
++		apple_gmux_client_cleanup_access_allowed(false, false, true, false));
++	KUNIT_EXPECT_TRUE(test,
++		apple_gmux_client_cleanup_access_allowed(true, true, false, true));
++	KUNIT_EXPECT_FALSE(test,
++		apple_gmux_client_cleanup_access_allowed(true, false, false, true));
++	KUNIT_EXPECT_FALSE(test,
++		apple_gmux_client_cleanup_access_allowed(true, true, true, true));
++	KUNIT_EXPECT_FALSE(test,
++		apple_gmux_client_cleanup_access_allowed(true, true, false, false));
++}
++
+ static void gmux_power_success_test(struct kunit *test)
+ {
+ 	struct gmux_power_fake fake = {};
+@@ -455,6 +469,7 @@
+ 	KUNIT_CASE(gmux_route_transaction_test),
+ 	KUNIT_CASE(gmux_pci_resume_order_and_failures_test),
+ 	KUNIT_CASE(gmux_register_and_aux_access_guards_test),
++	KUNIT_CASE(gmux_client_cleanup_access_test),
+ 	KUNIT_CASE(gmux_hardware_identity_test),
+ 	KUNIT_CASE(gmux_runtime_topology_test),
+ 	KUNIT_CASE(gmux_power_success_test),

@@ -1,0 +1,178 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 15/16] drm/amdgpu: gate postclose media jobs on GMUX resume
+
+Use a balanced runtime-PM reference for GMUX-managed postclose. If GMUX/PCI
+resume failed, do not submit UVD or VCE handle-destruction jobs to a device
+whose registers and command rings are quarantined. Still clear those per-file
+software handles and finish the software VM teardown. Preserve the existing
+non-GMUX path. Patch 16 adds helper-level regression coverage.
+
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -21,6 +21,17 @@
+ 						       bool gmux_hw_ready)
+ {
+ 	return !no_hw_access && (!gmux_runtime_pm || gmux_hw_ready);
++}
++
++static inline bool apple_gmux_client_cleanup_access_allowed(
++							bool gmux_runtime_pm,
++							bool runtime_ref,
++							bool no_hw_access,
++							bool gmux_hw_ready)
++{
++	return !gmux_runtime_pm ||
++	       (runtime_ref && apple_gmux_register_access_allowed(
++		       true, no_hw_access, gmux_hw_ready));
+ }
+ 
+ static inline bool apple_gmux_aux_access_allowed(bool gmux_runtime_pm,
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
+@@ -40,6 +40,7 @@
+ #include <linux/uaccess.h>
+ #include <linux/pci.h>
+ #include <linux/pm_runtime.h>
++#include <linux/apple-gmux.h>
+ #include "amdgpu_amdkfd.h"
+ #include "amdgpu_gem.h"
+ #include "amdgpu_display.h"
+@@ -1491,16 +1492,34 @@
+ 	struct amdgpu_bo *pd;
+ 	u32 pasid;
+ 	int handle;
++	bool runtime_ref = false;
++	bool hw_access_allowed = true;
++	int r;
+ 
+ 	if (!fpriv)
+ 		return;
+ 
+-	pm_runtime_get_sync(dev->dev);
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		r = pm_runtime_resume_and_get(dev->dev);
++		if (r < 0)
++			dev_err(adev->dev,
++				"postclose GMUX resume failed (%d); skipping media close jobs\n",
++				r);
++		else
++			runtime_ref = true;
++		hw_access_allowed = apple_gmux_client_cleanup_access_allowed(
++			true, runtime_ref, adev->no_hw_access,
++			READ_ONCE(adev->gmux_hw_ready));
++	} else {
++		/* Preserve the existing non-GMUX runtime-PM behavior. */
++		pm_runtime_get_sync(dev->dev);
++		runtime_ref = true;
++	}
+ 
+ 	if (amdgpu_device_ip_get_ip_block(adev, AMD_IP_BLOCK_TYPE_UVD) != NULL)
+-		amdgpu_uvd_free_handles(adev, file_priv);
++		amdgpu_uvd_free_handles(adev, file_priv, hw_access_allowed);
+ 	if (amdgpu_device_ip_get_ip_block(adev, AMD_IP_BLOCK_TYPE_VCE) != NULL)
+-		amdgpu_vce_free_handles(adev, file_priv);
++		amdgpu_vce_free_handles(adev, file_priv, hw_access_allowed);
+ 
+ 	if (fpriv->csa_va) {
+ 		uint64_t csa_addr = amdgpu_csa_vaddr(adev) & AMDGPU_GMC_HOLE_MASK;
+@@ -1535,8 +1554,10 @@
+ 	kfree(fpriv);
+ 	file_priv->driver_priv = NULL;
+ 
+-	pm_runtime_mark_last_busy(dev->dev);
+-	pm_runtime_put_autosuspend(dev->dev);
++	if (runtime_ref) {
++		pm_runtime_mark_last_busy(dev->dev);
++		pm_runtime_put_autosuspend(dev->dev);
++	}
+ }
+ 
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.h
+@@ -82,7 +82,7 @@
+ int amdgpu_uvd_get_destroy_msg(struct amdgpu_ring *ring, uint32_t handle,
+ 			       bool direct, struct dma_fence **fence);
+ void amdgpu_uvd_free_handles(struct amdgpu_device *adev,
+-			     struct drm_file *filp);
++			     struct drm_file *filp, bool hw_access_allowed);
+ int amdgpu_uvd_ring_parse_cs(struct amdgpu_cs_parser *parser,
+ 			     struct amdgpu_job *job,
+ 			     struct amdgpu_ib *ib);
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
+@@ -523,7 +523,8 @@
+ 	return 0;
+ }
+ 
+-void amdgpu_uvd_free_handles(struct amdgpu_device *adev, struct drm_file *filp)
++void amdgpu_uvd_free_handles(struct amdgpu_device *adev, struct drm_file *filp,
++			     bool hw_access_allowed)
+ {
+ 	struct amdgpu_ring *ring = &adev->uvd.inst[0].ring;
+ 	int i, r;
+@@ -534,15 +535,17 @@
+ 		if (handle != 0 && adev->uvd.filp[i] == filp) {
+ 			struct dma_fence *fence;
+ 
+-			r = amdgpu_uvd_get_destroy_msg(ring, handle, false,
+-						       &fence);
+-			if (r) {
+-				DRM_ERROR("Error destroying UVD %d!\n", r);
+-				continue;
++			if (hw_access_allowed) {
++				r = amdgpu_uvd_get_destroy_msg(ring, handle, false,
++								&fence);
++				if (r) {
++					DRM_ERROR("Error destroying UVD %d!\n", r);
++					continue;
++				}
++
++				dma_fence_wait(fence, false);
++				dma_fence_put(fence);
+ 			}
+-
+-			dma_fence_wait(fence, false);
+-			dma_fence_put(fence);
+ 
+ 			adev->uvd.filp[i] = NULL;
+ 			atomic_set(&adev->uvd.handles[i], 0);
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.h
+@@ -58,7 +58,8 @@
+ int amdgpu_vce_entity_init(struct amdgpu_device *adev, struct amdgpu_ring *ring);
+ int amdgpu_vce_suspend(struct amdgpu_device *adev);
+ int amdgpu_vce_resume(struct amdgpu_device *adev);
+-void amdgpu_vce_free_handles(struct amdgpu_device *adev, struct drm_file *filp);
++void amdgpu_vce_free_handles(struct amdgpu_device *adev, struct drm_file *filp,
++			     bool hw_access_allowed);
+ int amdgpu_vce_ring_parse_cs(struct amdgpu_cs_parser *p, struct amdgpu_job *job,
+ 			     struct amdgpu_ib *ib);
+ int amdgpu_vce_ring_parse_cs_vm(struct amdgpu_cs_parser *p,
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
+@@ -406,7 +406,8 @@
+  *
+  * Close all VCE handles still open by this file pointer
+  */
+-void amdgpu_vce_free_handles(struct amdgpu_device *adev, struct drm_file *filp)
++void amdgpu_vce_free_handles(struct amdgpu_device *adev, struct drm_file *filp,
++			     bool hw_access_allowed)
+ {
+ 	struct amdgpu_ring *ring = &adev->vce.ring[0];
+ 	int i, r;
+@@ -417,9 +418,11 @@
+ 		if (!handle || adev->vce.filp[i] != filp)
+ 			continue;
+ 
+-		r = amdgpu_vce_get_destroy_msg(ring, handle, false, NULL);
+-		if (r)
+-			DRM_ERROR("Error destroying VCE handle (%d)!\n", r);
++		if (hw_access_allowed) {
++			r = amdgpu_vce_get_destroy_msg(ring, handle, false, NULL);
++			if (r)
++				DRM_ERROR("Error destroying VCE handle (%d)!\n", r);
++		}
+ 
+ 		adev->vce.filp[i] = NULL;
+ 		atomic_set(&adev->vce.handles[i], 0);

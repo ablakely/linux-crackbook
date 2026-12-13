@@ -1,6 +1,6 @@
 # Additive install and recovery procedure (not executed)
 
-The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Pkgrel 4 is software-qualified but uninstalled; pkgrel 5 source work addresses a newly found generic switcheroo regression. The commands below are preparation for separately authorized installation; this repository has not executed them.
+The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Pkgrel 5 is software-built and package-inspected but uninstalled and not physically qualified. The commands below are preparation for separately authorized installation; this repository has not executed them.
 
 ## Preserve revision 2 before a package upgrade
 
@@ -19,6 +19,8 @@ sudo sha256sum /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook/{vmlinuz,in
 
 Use the actual qualified revision-2 paths if they differ. Preserve the matching module tree and record the hashes. If the package manager removes the old module directory, restoring it from this backup is a recovery action; do not create symlinks or copy files back until the package transaction is complete and the ownership result is understood. Verify stock LTS still has its own image, initramfs, module directory, and menu entry.
 
+The independent `linux-crackbook-recovery` package layout has passed a synthetic staged pacman upgrade/removal test. It is not yet built from the owner's real revision-2 files: the exact revision-2 image, initramfs, and complete module tree must be staged and verified before that package can serve as recovery.
+
 ## Prepare candidate entries
 
 Create a distinct initramfs for the exact candidate release; do not overwrite either revision 2 or stock initramfs. Include `apple_gmux`, then `i915`, then `amdgpu` in the initramfs module list so GMUX routing is available before GPU probe. Confirm the generated image contains these modules and matches the candidate release. Do not rely on paths from this example until package content has been inspected.
@@ -28,12 +30,14 @@ The output-only generator prints three additive entries: candidate hybrid with G
 ```sh
 scripts/gen-grub-hybrid-entries.sh \
   --boot-uuid 12345678-1234-1234-1234-123456789abc \
-  --linux-path /vmlinuz-crackbook-3 \
-  --initrd-path /initramfs-crackbook-3.img \
+  --linux-path /vmlinuz-linux-crackbook \
+  --initrd-path /initramfs-linux-crackbook.img \
   --kernel-args 'root=UUID=REPLACE-ME rw quiet'
 ```
 
 Review the generated output locally. If later authorized, append it to a separate additive GRUB custom-entry file without replacing generated Arch entries or other owner entries. Never edit the saved default during qualification. The hybrid entries carry the physically qualified display workaround `initcall_blacklist=sysfb_init`; the Radeon recovery path does not.
+
+Use paths that have been verified to refer to pkgrel 5's kernel image and matching initramfs. Preserve existing stock Arch LTS and revision-2 entries independently; the generator adds only the three pkgrel-5 choices and does not create or replace either recovery entry.
 
 ## Physical qualification sequence (requires separate authorization)
 

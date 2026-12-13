@@ -143,3 +143,23 @@ The build log contains non-fatal Arch/toolchain warnings: makepkg reported the h
 
 The recovery-package test validates pacman ownership behavior with synthetic revision-2 files only. The real revision-2 kernel image, matching initramfs, and full module tree were not present on THICCpad; no actual recovery package has been built or installed. No pkgrel-5 physical boot or GPU power transition occurred. Revision 2 (`6.18.67-2-crackbook`) and stock Arch LTS remain the only established recovery/boot baselines. Runtime PM, external-display unplugged-policy correctness, PME/hotplug wake, audio dependencies during physical power transitions, PRIME wake under runtime PM, suspend/resume, battery impact, and real recovery bootability remain unqualified.
 
+# Pkgrel-6 software build and package record — 2026-12-13
+
+Candidate: `6.18.67-6-crackbook`. The complete configured kernel and module set compiled on THICCpad with eight build jobs. The kernel and headers packages were generated successfully. The slow mechanical drive extended cumulative fingerprinting and package staging; the build was left running to completion. Highest sampled CPU package temperature was 86°C during module compression; subsequent samples fell to the 50s. No 90°C sample was observed. Disk free space fell to approximately 13–15 GiB during packaging. No host package was installed and no host kernel, NVIDIA configuration, or boot setup was changed.
+
+The cumulative ordered patch series applied successfully to the pinned Linux source. All 28 patched source files matched the actual compiled tree. The completed-build fingerprint verification passed for source, patch series, configuration, compiled source, and module outputs. Fresh extraction inspection passed for package staging equivalence, kernel image and module release `6.18.67-6-crackbook`, `apple_gmux.force_igd`, `amdgpu.gmux_runpm`, header build tooling, and non-overlapping file ownership against installed `linux-lts` and `linux-lts-headers` packages.
+
+Regression outcomes: `bash -n PKGBUILD scripts/*.sh tests/*.sh`, `scripts/check-static.sh`, GRUB generator, PCI numeric identity, switcheroo-domain source wiring, ACPI inspection using the isolated iASL 20260930 tool, cumulative source/patch validation, compiled-source equality, completed-build fingerprint verification, fresh package inspection, and staged recovery-package upgrade/removal all passed. The recovery fixture uses synthetic revision-2 files; extraction emitted expected ownership warnings under the unprivileged sandbox. The UML KUnit suite was not rerun in this build batch; prior attempted execution was blocked by sandbox ptrace denial, so this record does not claim a KUnit runtime pass. These tests do not exercise physical rails or the full AMDGPU/switcheroo callbacks.
+
+The build log contains non-fatal nested bpftool probe diagnostics (`-Wformat-security` rejected by `-Werror` during feature detection, plus bundled libbpf maybe-uninitialized warnings), nested make jobserver warnings, expected package checks for the absent `/doesnt/exist` modules-install staging path, and Rust header payload `$srcdir`/fakeroot warnings. The top-level build and package command returned success; fresh package verification passed.
+
+Package SHA-256:
+
+```text
+572a91da1a7016005a67524ec7b9191fcf4afe84e5bdc4ae1777761bdf6e8daf  linux-crackbook-6.18.67-6-x86_64.pkg.tar.zst
+3836399369c3657a88c7227c769ce8ffc70956d25e9afe6c4f456a37a135a42c  linux-crackbook-headers-6.18.67-6-x86_64.pkg.tar.zst
+44a10f35b1a7ca6d3e890af12cab2e9197e4210bc656f17be7bd2d6838bc8abf  completed-build.sha256
+```
+
+This is source, build, and package qualification only. Pkgrel 6 was not installed, activated, or physically booted. The runtime-PM opt-in remains unqualified on hardware. External-display wake, HDMI routing/audio dependencies, PRIME wake with the Radeon suspended, actual rail state, repeated transitions, suspend/resume, and battery behavior remain open. A further source audit found that the current failed-resume postclose handling suppresses UVD/VCE close-job submission but does not quarantine all subsequent CSA/seq64/VM teardown and fence waits. This is a source-level blocker for physical runtime-PM qualification; it must be resolved and compiled in a new package release before any transition test. Revision 2 and stock LTS remain the only established recovery boot baselines.
+

@@ -34,11 +34,17 @@ grep -Fq 'partial-suspend rollback failed' \
 	"$root/patches/0013-amdgpu-gmux-suspend-rollback.patch"
 grep -Fq 'vga_switcheroo_init_domain_pm_ops_gmux' \
 	"$root/patches/0014-vga-switcheroo-gmux-only-readiness.patch"
+grep -Fq 'pm_runtime_resume_and_get(dev->dev)' \
+	"$root/patches/0015-amdgpu-gmux-postclose-resume-failure.patch"
+grep -Fq 'apple_gmux_client_cleanup_access_allowed' \
+	"$root/patches/0015-amdgpu-gmux-postclose-resume-failure.patch"
+grep -Fq 'gmux_client_cleanup_access_test' \
+	"$root/patches/0016-amdgpu-gmux-postclose-access-test.patch"
 grep -Fq 'apple_gmux_register_access_allowed' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
 grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
-grep -Fq 'pkgrel=5' "$pkg"
+grep -Fq 'pkgrel=6' "$pkg"
 grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"

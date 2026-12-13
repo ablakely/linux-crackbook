@@ -18,3 +18,5 @@ edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76  patches/0010-a
 00685714682689028a8b1613f1b31e26c8c05be94e02c01d84795e5a533dc09e  patches/0012-amdgpu-detect-runtime-pm-once.patch
 3a6df1c0b6f436f810c9b61d5faab03489bcb4d89f2275a60b09496d328c386d  patches/0013-amdgpu-gmux-suspend-rollback.patch
 5300e81d075f0b0eb6c42d2cee31a8b34ddfdce3f7457eb765d3c15f78c91fa2  patches/0014-vga-switcheroo-gmux-only-readiness.patch
+1e7160a0d1bbe21cb94c3566e0402fd362960f68a4955a81729462f6884f3e72  patches/0015-amdgpu-gmux-postclose-resume-failure.patch
+5af40fa98480a7309bd165286a01c5904e73ecda9b5a385bf5eefa987ae0fb51  patches/0016-amdgpu-gmux-postclose-access-test.patch

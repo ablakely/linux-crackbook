@@ -59,11 +59,45 @@ The indexed ACPI notification handler reads and clears interrupt status and comp
 
 The next candidate retains fail-closed default behavior. Fixed route value 3 is accepted only if `amdgpu.gmux_runpm=1` and the separate read-only parameter `amdgpu.gmux_external_unplugged=1` is supplied. That second parameter is an explicit operator assertion: no HDMI or Thunderbolt display, dock display, or associated audio may be connected or hotplugged for the entire boot. A detected external connector still vetoes suspend. Do not use this opt-in for external display/audio use; select the always-powered Radeon mode instead. No hotplug wake capability is established by the presence of the GMUX GPE, and no powered-off HPD/AUX access is allowed. Automatic hotplug support requires a distinct source-reviewed wake worker and physical testing for each connector path.
 
+### Read-only external connector observation
+
+The current mechanisms do not establish automatic external hotplug wake while Radeon is powered off. The indexed GMUX GPE handler reads/clears status and completes power-command waiters; it does not request Radeon resume or defer DRM connector probing until after PCI restoration. The GPE's existence alone therefore does not make the fixed Radeon route safe for hotplug. Treat HDMI and every Thunderbolt/dock output and its audio as Radeon dependencies until exact board routing and wake behavior are established. The `gmux_external_unplugged` setting is an operator assertion for the whole boot, not a hotplug implementation. Keep Radeon always-powered when external display/audio use or hotplug is required.
+
+For additional topology evidence, collect paired **read-only** snapshots on the physically qualified revision-2 boot: first with external displays disconnected, then with one HDMI or Thunderbolt output attached at a time. Do not collect in an experimental runtime-PM boot. Do not write power controls, GMUX registers, or PCI config space.
+
+```sh
+date -Is
+uname -a
+lspci -tvnn
+for bdf in 00:02.0 01:00.0 01:00.1 00:01.0; do
+  lspci -nnk -s "$bdf"
+done
+[ ! -r /sys/kernel/debug/vgaswitcheroo/switch ] || \
+  cat /sys/kernel/debug/vgaswitcheroo/switch
+for c in /sys/class/drm/card*-*; do
+  [ -r "$c/status" ] || continue
+  printf '\n[%s] ' "$c"
+  cat "$c/status"
+  readlink -f "$c/device"
+done
+for d in /sys/bus/pci/devices/0000:01:00.{0,1}; do
+  printf '\n[%s] ' "$d"
+  for f in power/control power/runtime_status power/runtime_suspended_time; do
+    [ -r "$d/$f" ] && { printf '%s=' "$f"; cat "$d/$f"; }
+  done
+done
+cat /proc/interrupts
+journalctl -b -k --no-pager
+```
+
+These snapshots can associate DRM connectors, PCI functions, audio, and interrupt changes while Radeon is known active. They cannot qualify physical rail state, nor prove that hotplug can wake a powered-off GPU. Do not use `setpci`, raw GMUX access, or register `0x50` to infer power state.
+
 ## Runtime PM integration audit: remaining software risks
 
 - The switcheroo domain calls AMDGPU runtime suspend before switching routes and GMUX power. Resume requests GMUX on, polls exact live PCI identity, resumes the PCI bus, then invokes the original driver callback. This order is source-derived; the full callbacks are not covered by KUnit.
 - AMDGPU's ioctl wrapper obtains a runtime-PM reference around each ioctl, which is the expected PRIME wake trigger. A render node staying open does not itself pin Radeon active. Rings are drained and user queues veto suspend; persistent contexts, imported DMA-BUFs, display leases, monitoring ioctls, and Mesa enumeration may still affect idle behavior. Physical PRIME wake and idle savings remain unqualified.
 - `amdgpu_device_suspend()` evicts resources before rail removal, important because Verde's VRAM may lose contents. Resume performs IP resume and queues delayed initialization work, then triggers display hotplug work. These asynchronous and debugfs/error-recovery paths need further powered-off-access audit.
+- The pkgrel-6 postclose change gates UVD/VCE handle-destruction jobs when `pm_runtime_resume_and_get()` fails, but this is not a complete postclose quarantine. The remaining close path calls `amdgpu_unmap_static_csa()`, `amdgpu_seq64_unmap()`, context teardown, and `amdgpu_vm_fini()`; the VM path waits on GPU fences and releases mappings. Those operations may require restored hardware. A failed GMUX resume must not continue through this path. A safe solution needs a lifecycle-aware deferred cleanup or another reviewed teardown strategy; simply returning would orphan `amdgpu_fpriv` state, while clearing only the media handles is insufficient. Do not treat patch 0015's helper test as full callback coverage.
 - PCI state is cached on Radeon `01:00.0` before driver quiesce. The audio dependency is retained through the existing supplier/consumer link; no additional link is added. PCI restore verifies saved-state loading and identity before enabling bus mastering, but parent root-port state and each restored BAR/command/interrupt field are not independently verified by current code. `pci_restore_state()` itself has no return value. Root port `00:01.0` and audio config restoration require deeper fault-injection and hardware review.
 - If `amdgpu_device_suspend()` fails after partial teardown (notably resource eviction), current runtime suspend returns the error without an explicit driver-resume rollback. Whether PM core and AMDGPU remain consistent in that path is not proven; this is an unresolved source defect before any physical activation. A PCI resume failure after GMUX-on keeps the access guards closed, but the retry path is not integration-tested.
 - GMUX POWER acknowledgement establishes sequencer completion, not measured rail state. No evidence qualifies register `0x50` as readback. After an uncertain transition, software remains UNKNOWN and AMDGPU register/AUX gates stay closed; the live PCI identity poll is only a readiness predicate, not a voltage or clock measurement.

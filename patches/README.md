@@ -16,5 +16,7 @@ Project patches are intended for the Linux kernel tree and are distributed under
 12. `0012-amdgpu-detect-runtime-pm-once.patch` avoids repeating runtime mode detection after switcheroo registration.
 13. `0013-amdgpu-gmux-suspend-rollback.patch` restores a partially quiesced driver while the GMUX rail remains on.
 14. `0014-vga-switcheroo-gmux-only-readiness.patch` keeps the optional GMUX PCI readiness callback out of ordinary AMDGPU PX and nouveau PM domains. It corrects the switcheroo-wide callback behavior discovered during the complete-tree audit.
+15. `0015-amdgpu-gmux-postclose-resume-failure.patch` uses a balanced PM reference during DRM file close and suppresses UVD/VCE close jobs when GMUX resume failed and register readiness is unavailable. It still clears per-file software handles and preserves the non-GMUX path.
+16. `0016-amdgpu-gmux-postclose-access-test.patch` tests the helper that gates those close jobs. It does not invoke the complete DRM postclose callback or qualify hardware behavior.
 
 Arch's three downstream patches are retrieved unchanged from packaging commit `94fc7f3e6f8cd776601103fbf2e679bb5882c30f` and retain their original text and hashes.
