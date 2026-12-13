@@ -96,6 +96,13 @@ assert "amdgpu_unmap_static_csa" in postclose
 assert "amdgpu_seq64_unmap" in postclose
 assert "amdgpu_vm_fini(adev, &fpriv->vm)" in postclose
 assert "drm_dev_enter(" not in postclose
+prt_fini = function_body(vm, "static void amdgpu_vm_prt_fini(")
+prt_callback = function_body(vm, "static void amdgpu_vm_prt_cb(")
+assert "amdgpu_vm_add_prt_cb(adev, fence)" in prt_fini
+assert "amdgpu_vm_prt_put(cb->adev)" in prt_callback
+prt_set = function_body(vm_gmc, "static void gmc_v7_0_set_prt(")
+assert "RREG32(mmVM_PRT_CNTL)" in prt_set and "WREG32(mmVM_PRT_CNTL, tmp)" in prt_set
+assert not any(token in prt_set for token in ("readl(", "writel(", "readl_relaxed(", "writel_relaxed("))
 
 release_start = drv.index("static int amdgpu_drm_release(")
 release_end = drv.index("static const struct file_operations amdgpu_driver_kms_fops", release_start)
