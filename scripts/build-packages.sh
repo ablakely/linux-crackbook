@@ -23,8 +23,15 @@ if [[ ${CLEANBUILD:-0} == 1 || ! -f "$BUILDDIR/linux-crackbook/src/linux-6.18.67
   cleanbuild=1
 else
   "$root/scripts/compare-compiled-source.sh"
-  "$root/scripts/build-fingerprint.sh" verify "$BUILDDIR/linux-crackbook/src/linux-6.18.67"
-  makepkg_args+=(--noextract)
+  if [[ -s "$root/build/in-progress-build.sha256" ]]; then
+    "$root/scripts/build-fingerprint.sh" verify-resume "$BUILDDIR/linux-crackbook/src/linux-6.18.67"
+  elif [[ -s "$root/build/completed-build.sha256" ]]; then
+    "$root/scripts/build-fingerprint.sh" verify "$BUILDDIR/linux-crackbook/src/linux-6.18.67"
+  else
+    echo 'no verified completed or resumable build fingerprint; refusing artifact reuse' >&2
+    exit 1
+  fi
+  makepkg_args+=(--noextract --noprepare)
 fi
 if [[ ${NO_BUILD:-0} == 1 && $cleanbuild == 1 ]]; then
   echo 'NO_BUILD requires an existing verified prepared build tree; refusing clean build packaging.' >&2

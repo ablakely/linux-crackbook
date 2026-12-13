@@ -48,7 +48,7 @@ for arg in $kernel_args; do
 		((root_arg_count += 1))
 	fi
 	case "$arg" in
-		apple_gmux.force_igd=*|apple_gmux.runpm=*|amdgpu.gmux_runpm=*|initcall_blacklist=*|init=*|rd.break|rd.shell|single|rescue|emergency|1|systemd.unit=*|module.sig_enforce=0|lockdown=none|pcie_aspm=force|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*|amdgpu.runpm=*|radeon.runpm=*|nouveau.runpm=*|amdgpu.gpu_recovery=0|nomodeset|i915.modeset=0|amdgpu.modeset=0|radeon.modeset=0|module_blacklist=*|modprobe.blacklist=*|rd.driver.blacklist=*|vfio-pci.ids=*|acpi=off|pci=noacpi|iommu=off|amd_iommu=off|intel_iommu=off)
+		apple_gmux.force_igd=*|apple_gmux.runpm=*|amdgpu.gmux_runpm=*|amdgpu.gmux_external_unplugged=*|initcall_blacklist=*|init=*|rd.break|rd.shell|single|rescue|emergency|1|systemd.unit=*|module.sig_enforce=0|lockdown=none|pcie_aspm=force|radeon.si_support=*|amdgpu.si_support=*|acpi_backlight=*|amdgpu.dc=*|amdgpu.runpm=*|radeon.runpm=*|nouveau.runpm=*|amdgpu.gpu_recovery=0|nomodeset|i915.modeset=0|amdgpu.modeset=0|radeon.modeset=0|module_blacklist=*|modprobe.blacklist=*|rd.driver.blacklist=*|vfio-pci.ids=*|acpi=off|pci=noacpi|iommu=off|amd_iommu=off|intel_iommu=off)
 			echo "kernel argument is set by this generator: $arg" >&2
 			exit 2
 			;;
@@ -65,9 +65,9 @@ menuentry 'Linux CrackBook hybrid Intel (runtime PM disabled)' --id crackbook-hy
     initrd $initrd_path
 }
 
-menuentry 'Linux CrackBook hybrid Intel (runtime PM experimental opt-in)' --id crackbook-hybrid-gmux-runpm {
+menuentry 'Linux CrackBook hybrid Intel (GMUX runtime PM; no external display/audio)' --id crackbook-hybrid-gmux-runpm {
     search --no-floppy --fs-uuid --set=root $boot_uuid
-    linux $linux_path $common_args apple_gmux.force_igd=1 amdgpu.gmux_runpm=1 initcall_blacklist=sysfb_init
+    linux $linux_path $common_args apple_gmux.force_igd=1 amdgpu.gmux_runpm=1 amdgpu.gmux_external_unplugged=1 initcall_blacklist=sysfb_init
     initrd $initrd_path
 }
 

@@ -58,7 +58,7 @@ The earlier Phase 2 paragraph above is historical and superseded by the owner's 
 
 ## Phase 3 software qualification
 
-`scripts/gen-grub-hybrid-entries.sh` is an output-only helper for three additive entries: hybrid with runtime PM disabled, hybrid with explicit experimental opt-in, and Radeon recovery. Its regression test checks repeatable output, all parameter variants, UUID handling, newline/CR and injection rejection, runtime-PM/unsafe override rejection, duplicate/missing root rejection, valid-UUID traversal rejection, and preservation of ordinary owner kernel arguments. The script never writes a bootloader configuration or invokes GRUB tools. The current THICCpad `/etc/grub.d/40_custom` is the stock empty template. CrackBook's `/boot/grub/grub.cfg` was not read or changed. The generator's additive output leaves any existing custom entries intact.
+`scripts/gen-grub-hybrid-entries.sh` is an output-only helper for three additive entries: hybrid with runtime PM disabled, hybrid with the explicit experimental opt-in plus the fixed-external-route unplugged policy, and Radeon recovery. The latter policy requires no external display or HDMI/DP audio connection or hotplug for the entire boot; this candidate has no automatic external hotplug wake. The regression test checks repeatable output, parameter variants, UUID handling, newline/CR and injection rejection, runtime-PM/unsafe override rejection, duplicate/missing root rejection, valid-UUID traversal rejection, and preservation of ordinary owner kernel arguments. The script never writes a bootloader configuration or invokes GRUB tools. CrackBook's boot configuration was not read or changed. The generator's additive output leaves existing entries intact.
 
 The pinned Linux 6.18.67 source review found fbcon's framebuffer unregister/rebind handling and documents a generic fbcon rebind direction. The physical `initcall_blacklist=sysfb_init` workaround is owner-qualified. No kernel framebuffer fix was implemented or compiled.
 
@@ -79,7 +79,36 @@ fa9f339d9cdcdecefb31bdfe4a235f272499ebf57395a9964451ed61ae2bdb5a  linux-crackboo
 6cc52e1dc48e6a1e6b451617bc891171f9d56bfaa46ec7f976a5a30d26da2d6d  completed-build.sha256
 ```
 
-Fresh extraction inspection passed for kernel image/module release pairing, `apple_gmux.force_igd`, `amdgpu.gmux_runpm`, embedded diagnostics/rollback strings, required headers build tools, and non-overlapping ownership against both stock Arch packages. Full cumulative patch validation passed. Static and shell syntax checks passed, as did the numeric PCI vendor regression and GRUB generator regression. The ACPI inspection regression could not run because `iasl` is not installed on THICCpad; it stopped at its explicit dependency check. ACPI source/evidence review remains documented separately.
+Fresh extraction inspection passed for kernel image/module release pairing, `apple_gmux.force_igd`, `amdgpu.gmux_runpm`, embedded diagnostics/rollback strings, required headers build tools, and non-overlapping ownership against both stock Arch packages. Full cumulative patch validation passed. Static and shell syntax checks passed, as did the numeric PCI vendor regression and GRUB generator regression. At the pkgrel-3 checkpoint `iasl` was unavailable; the ACPI regression has since passed using an isolated iASL 20260930 extraction under `build/acpica-review/`, with no host package installation.
 
-This is source, build, and package qualification only. No candidate package was installed and no physical runtime PM operation was performed. The helper-level tests do not exercise or qualify all AMDGPU runtime callbacks; active external display/audio, PRIME wake, repeated transitions, system suspend, and powered-off register exclusion still require further source-level review and later separately authorized hardware qualification.
+The revision-3 result is source, build, and package qualification only. No candidate package was installed and no physical runtime PM operation was performed. Pkgrel-4 results below supersede the earlier statement that its source changes were uncompiled. The updated UML test kernel compiled, but execution was blocked by sandbox ptrace denial. Helper-level tests do not exercise or qualify all AMDGPU runtime callbacks; active external display/audio, PRIME wake, repeated transitions, system suspend, and powered-off register exclusion still require integration review and later separately authorized hardware qualification.
+
+# Pkgrel-4 software build and package record — 2026-12-12
+
+The candidate was built on THICCpad using `JOBS=8 scripts/build-packages.sh`. It produced the full configured kernel and module set, then independent kernel and headers packages for `6.18.67-4-crackbook`. The highest sampled CPU package temperature during this run was 86°C; it did not reach the owner's sustained 90°C concurrency reduction threshold. No host kernel, DKMS configuration, package database, or boot configuration was modified.
+
+After compilation, the cumulative 13-patch series applied to the checksum-verified Linux 6.18.67 source. All 24 patched files matched the actual prepared/compiled kernel tree. The completed-build fingerprint was recorded against the source archive, patches, Arch configuration, generated release/configuration artifacts, patched files, kernel image, and built module outputs. The inspection helper was corrected to choose the current PKGBUILD release when older package files are present; the completed fingerprint was re-recorded after this helper change. Do not rely on the previous pkgrel-3 fingerprint.
+
+Fresh extraction inspection passed. Extracted package payloads matched package staging; `vmlinuz`, kernel module directory and module vermagic matched `6.18.67-4-crackbook`; `apple_gmux.force_igd` and `amdgpu.gmux_runpm` parameters were present; headers contained `sign-file`, `modpost`, `objtool`, configuration, and symbol tooling. Kernel/headers ownership did not overlap, and package paths did not collide with nonempty installed stock `linux-lts` and `linux-lts-headers` ownership lists.
+
+Regression outcomes: shell syntax, static guards, GRUB entry generator, numeric PCI identities, source manifest, cumulative patch application, and ACPI namespace inspection all passed. The ACPI regression used the isolated pinned iASL 20260930 binary under `build/acpica-review/`; no host package was installed. The updated UML KUnit source compiled, but test execution remains blocked by sandbox `ptrace: Operation not permitted`; no KUnit runtime pass is claimed for this candidate.
+
+Package SHA-256:
+
+```text
+835657b8dc78457113d7aabcc8b5435fb8f9a95e7650fd17698f0cfd564481b8  linux-crackbook-6.18.67-4-x86_64.pkg.tar.zst
+36bfd521c29713cbced214f820fcd33d5f676a3b56dfbf6dbdd3fffce8caa3a1  linux-crackbook-headers-6.18.67-4-x86_64.pkg.tar.zst
+87c58000c7512bc5b54e78d522ebfcb569db263a6ce7624651101f76d2c5642e  completed-build.sha256
+```
+
+Pkgrel-4 patch SHA-256:
+
+```text
+edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76  patches/0010-amdgpu-gmux-external-route-policy.patch
+2920e73a717a160bed2125479c18624e0f2530fcc6354098ab01351defd4db22  patches/0011-apple-gmux-initialize-completion-before-notify.patch
+00685714682689028a8b1613f1b31e26c8c05be94e02c01d84795e5a533dc09e  patches/0012-amdgpu-detect-runtime-pm-once.patch
+3a6df1c0b6f436f810c9b61d5faab03489bcb4d89f2275a60b09496d328c386d  patches/0013-amdgpu-gmux-suspend-rollback.patch
+```
+
+This result is software build and package qualification only. Pkgrel 4 was not installed, booted, or activated. GMUX route eligibility, external display/audio cases, physical power transitions, PRIME wake under runtime PM, system sleep, and thermal/battery effects remain unqualified on CrackBook. Preserve the physically qualified pkgrel-2 hybrid kernel and stock LTS recovery; no recovery-package installation has been performed.
 

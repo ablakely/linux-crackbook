@@ -1,0 +1,18 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 12/12] drm/amdgpu: avoid runtime PM mode re-detection after switcheroo setup
+
+The GMUX runtime-PM mode must be selected before VGA switcheroo registration
+and PM-domain attachment. The in-device-init detection added for that ordering
+supersedes the older KMS-level call.
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
+@@ -152,8 +152,6 @@
+ 		goto out;
+ 	}
+ 
+-	amdgpu_device_detect_runtime_pm_mode(adev);
+-
+ 	/* Call ACPI methods: require modeset init
+ 	 * but failure is not fatal
+ 	 */

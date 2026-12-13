@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-shopt -s nullglob
-kernels=("$root"/packages/linux-crackbook-[0-9]*.pkg.tar.zst)
-headers_packages=("$root"/packages/linux-crackbook-headers-*.pkg.tar.zst)
-[[ ${#kernels[@]} == 1 && ${#headers_packages[@]} == 1 ]] || {
-  echo 'exactly one kernel and one headers package are required' >&2
+pkgver=$(sed -n 's/^pkgver=//p' "$root/PKGBUILD")
+pkgrel=$(sed -n 's/^pkgrel=//p' "$root/PKGBUILD")
+[[ $pkgver =~ ^[0-9]+(\.[0-9]+)+$ && $pkgrel =~ ^[0-9]+$ ]] || {
+  echo 'cannot derive a valid release from PKGBUILD' >&2
   exit 2
 }
-kernel=${kernels[0]}
-headers=${headers_packages[0]}
+release="$pkgver-$pkgrel-crackbook"
+kernel="$root/packages/linux-crackbook-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
+headers="$root/packages/linux-crackbook-headers-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
+[[ -s "$kernel" && -s "$headers" ]] || {
+  echo "matching kernel and headers packages are required for $release" >&2
+  exit 2
+}
 inspection=$(mktemp -d "$root/build/package-inspection.XXXXXX")
 mkdir -p "$inspection/kernel" "$inspection/headers"
 pacman -Qip "$kernel" > "$inspection/kernel-info.txt"
@@ -18,7 +22,6 @@ bsdtar -xf "$kernel" -C "$inspection/kernel"
 bsdtar -xf "$headers" -C "$inspection/headers"
 diff -qr "$inspection/kernel/usr" "$root/build/linux-crackbook/pkg/linux-crackbook/usr"
 diff -qr "$inspection/headers/usr" "$root/build/linux-crackbook/pkg/linux-crackbook-headers/usr"
-release=6.18.67-3-crackbook
 kernel_tree="$inspection/kernel/usr/lib/modules/$release"
 headers_tree="$inspection/headers/usr/lib/modules/$release/build"
 [[ -f "$kernel_tree/vmlinuz" && -f "$kernel_tree/pkgbase" ]]

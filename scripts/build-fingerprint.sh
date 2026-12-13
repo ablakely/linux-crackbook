@@ -17,6 +17,10 @@ patches=(
   0007-apple-gmux-kunit-tests.patch
   0008-amdgpu-gmux-off-access-guards.patch
   0009-apple-gmux-access-guard-tests.patch
+  patches/0010-amdgpu-gmux-external-route-policy.patch
+  patches/0011-apple-gmux-initialize-completion-before-notify.patch
+  patches/0012-amdgpu-detect-runtime-pm-once.patch
+  patches/0013-amdgpu-gmux-suspend-rollback.patch
 )
 artifacts=(
   .config
@@ -32,11 +36,45 @@ artifacts=(
   drivers/gpu/drm/amd/amdgpu/amdgpu.ko
 )
 [[ -f "$root/dist/linux-6.18.67.tar.xz" ]] || { echo 'verified kernel source archive missing' >&2; exit 2; }
+[[ -s "$src/.config" && -s "$root/config.x86_64" ]] || { echo 'kernel configuration missing' >&2; exit 2; }
+cmp -s "$src/.config" "$root/config.x86_64" || { echo 'prepared kernel configuration differs from config.x86_64' >&2; exit 1; }
 (
   cd "$root"
   sha256sum --check docs/source-manifest.sha256 >/dev/null
 )
 mapfile -t patched < <(for p in "${patches[@]}"; do sed -n 's#^+++ b/##p' "$root/$p"; done | sort -u)
+if [[ $mode == record-resume || $mode == verify-resume ]]; then
+  resume_stamp="$root/build/in-progress-build.sha256"
+  resume_current="$root/build/in-progress-build.current"
+  resume_artifacts=(.config version include/generated/autoconf.h include/config/auto.conf)
+  for path in "${resume_artifacts[@]}" "${patched[@]}"; do
+    [[ -s "$src/$path" ]] || { echo "required resumable-build file missing: $src/$path" >&2; exit 2; }
+  done
+  object_count=$(find "$src" -type f \( -name '*.o' -o -name '*.a' -o -name '*.ko' -o -name '*.cmd' \) -printf . | wc -c)
+  (( object_count > 1000 )) || { echo "resumable build tree has too few compiled objects: $object_count" >&2; exit 2; }
+  {
+    cd "$root"
+    sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
+      scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh \
+      scripts/compare-compiled-source.sh dist/linux-6.18.67.tar.xz "${patches[@]}"
+    cd "$src"
+    sha256sum "${resume_artifacts[@]}" "${patched[@]}"
+    find . -type f \( -name '*.o' -o -name '*.a' -o -name '*.ko' -o -name '*.cmd' \) \
+      -print0 | sort -z | xargs -0 sha256sum
+  } > "$resume_current"
+  if [[ $mode == record-resume ]]; then
+    mv "$resume_current" "$resume_stamp"
+    echo "Recorded resumable build-state fingerprint: $resume_stamp"
+  elif [[ ! -s "$resume_stamp" ]] || ! cmp -s "$resume_current" "$resume_stamp"; then
+    rm -f "$resume_current"
+    echo 'resumable build-state fingerprint missing or mismatched; refusing reuse' >&2
+    exit 1
+  else
+    rm -f "$resume_current"
+    echo 'Resumable source, patch, configuration, and object fingerprints match.'
+  fi
+  exit 0
+fi
 for path in "${artifacts[@]}" "${patched[@]}"; do
   [[ -s "$src/$path" ]] || { echo "required completed-build file missing: $src/$path" >&2; exit 2; }
 done
@@ -60,6 +98,7 @@ current="$root/build/completed-build.current"
 case "$mode" in
   record)
     mv "$current" "$stamp"
+    rm -f "$root/build/in-progress-build.sha256"
     echo "Recorded completed-build fingerprint: $stamp"
     ;;
   verify)

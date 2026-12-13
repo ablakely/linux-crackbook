@@ -45,7 +45,7 @@
  
  	ret = dev->bus->pm->runtime_suspend(dev);
  	if (ret)
-@@ -1021,22 +1022,60 @@
+@@ -1021,22 +1022,69 @@
  	mutex_lock(&vgasr_mutex);
  	if (vgasr_priv.handler->switchto) {
  		mutex_lock(&vgasr_priv.mux_hw_lock);
@@ -95,6 +95,7 @@
  static int vga_switcheroo_runtime_resume(struct device *dev)
  {
  	struct pci_dev *pdev = to_pci_dev(dev);
++	int (*gmux_pci_ready)(struct pci_dev *);
 +	int ret;
  
  	mutex_lock(&vgasr_mutex);
@@ -103,7 +104,15 @@
  	mutex_unlock(&vgasr_mutex);
 +	if (ret)
 +		return ret;
-+	ret = apple_gmux_runtime_pm_pci_ready(pdev);
++	/* Resolve the optional GMUX export dynamically: vga_switcheroo is built
++	 * in while apple-gmux may be a module. This also holds the module during
++	 * the readiness callback.
++	 */
++	gmux_pci_ready = symbol_get(apple_gmux_runtime_pm_pci_ready);
++	if (!gmux_pci_ready)
++		return -ENODEV;
++	ret = gmux_pci_ready(pdev);
++	symbol_put(apple_gmux_runtime_pm_pci_ready);
 +	if (ret)
 +		return ret;
  	pci_resume_bus(pdev->bus);

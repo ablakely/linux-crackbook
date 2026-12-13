@@ -1,0 +1,25 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 11/12] platform/x86: initialize GMUX completion before installing ACPI notify handler
+
+A power completion can be delivered as soon as the ACPI notify handler is
+installed. Initialize the completion before that point.
+
+--- a/drivers/platform/x86/apple-gmux.c
++++ b/drivers/platform/x86/apple-gmux.c
+@@ -1525,6 +1525,8 @@
+ 
+ 	mutex_init(&gmux_data->power_lock);
+ 	gmux_data->power_state = APPLE_GMUX_STATE_UNKNOWN;
++	/* Notifications can arrive as soon as ACPI handler installation begins. */
++	init_completion(&gmux_data->powerchange_done);
+ 
+ 	gmux_data->dhandle = ACPI_HANDLE(&pnp->dev);
+ 	if (!gmux_data->dhandle) {
+@@ -1569,7 +1571,6 @@
+ 		gmux_write8(gmux_data, GMUX_PORT_SWITCH_EXTERNAL, 3);
+ 
+ 	apple_gmux_data = gmux_data;
+-	init_completion(&gmux_data->powerchange_done);
+ 	gmux_enable_interrupts(gmux_data);
+ 	gmux_read_switch_state(gmux_data);
+ 

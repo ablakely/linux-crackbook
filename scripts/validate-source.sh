@@ -15,6 +15,10 @@ series=(
   0007-apple-gmux-kunit-tests.patch
   0008-amdgpu-gmux-off-access-guards.patch
   0009-apple-gmux-access-guard-tests.patch
+  patches/0010-amdgpu-gmux-external-route-policy.patch
+  patches/0011-apple-gmux-initialize-completion-before-notify.patch
+  patches/0012-amdgpu-detect-runtime-pm-once.patch
+  patches/0013-amdgpu-gmux-suspend-rollback.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (

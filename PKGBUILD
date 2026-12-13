@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=3
+pkgrel=4
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -49,6 +49,10 @@ source=(
   0007-apple-gmux-kunit-tests.patch
   0008-amdgpu-gmux-off-access-guards.patch
   0009-apple-gmux-access-guard-tests.patch
+  patches/0010-amdgpu-gmux-external-route-policy.patch
+  patches/0011-apple-gmux-initialize-completion-before-notify.patch
+  patches/0012-amdgpu-detect-runtime-pm-once.patch
+  patches/0013-amdgpu-gmux-suspend-rollback.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -64,11 +68,15 @@ sha256sums=(
   'f74b8fed08bf8afa94e84e425b7b3a5b4c2d1ed0629f54f4ff87ad919614ce55'
   'f39d4813ef97534f0aca50db6f7169618769f5bc2b048bb31fc1ecbf139ec088'
   '86cdbc5c49d41767d0969975cf3c09c505be59288fcbdd11254561786097bacf'
-  'a5c7c6d8c51ff34c1c2d3216320104be6dc7e1988ac743476a80ba4320f92106'
+  '46e402c6016e758aa73b8d2be4b8506cc9a30e659793fc85f951106c8888daa5'
   'd14e268f3d7efe555f7543bbaf4bbfcd57cdaf0cdcb34a254d21c9189cedd978'
   'c5567ed70e171efb9d22748f71d2cd5cdc6b14d4bca330d89bf42d7f1db9fd21'
   'da69f8b7e8edebe027b84a4843b0bcc72809002c7f9cd4424e92f0c84d77886f'
   'a7469c971287c77c0174476c7ad8bbe23f03333c77f1de613ca511f645168f6b'
+  'edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76'
+  '2920e73a717a160bed2125479c18624e0f2530fcc6354098ab01351defd4db22'
+  '00685714682689028a8b1613f1b31e26c8c05be94e02c01d84795e5a533dc09e'
+  '3a6df1c0b6f436f810c9b61d5faab03489bcb4d89f2275a60b09496d328c386d'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')

@@ -1,0 +1,189 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 10/12] drm/amdgpu: require explicit no-external-display policy for fixed GMUX route
+
+The pre-T2 Retina GMUX keeps external Thunderbolt/DisplayPort routing on
+Radeon. Indexed hotplug status is currently acknowledged without waking the
+GPU, so runtime PM on this topology requires an explicit operator assertion
+that external displays and audio remain disconnected.
+
+--- a/drivers/platform/x86/apple-gmux-power.h
++++ b/drivers/platform/x86/apple-gmux-power.h
+@@ -141,6 +141,7 @@
+ 	bool force_igd;
+ 	bool default_igd;
+ 	bool external_switchable;
++	bool external_unplugged_policy;
+ 	u8 version_major;
+ 	u8 version_minor;
+ 	u8 version_release;
+@@ -155,7 +156,9 @@
+ 	return t && t->indexed && t->gpe && t->force_igd && t->default_igd &&
+ 	       t->version_major == 4 && t->version_minor == 0 &&
+ 	       t->version_release == 20 && t->display == 2 && t->ddc == 1 &&
+-	       t->external_switchable && t->external == 2;
++	       ((t->external_switchable && t->external == 2) ||
++		(!t->external_switchable && t->external == 3 &&
++		 t->external_unplugged_policy));
+ }
+ 
+ /*
+--- a/drivers/platform/x86/apple-gmux.c
++++ b/drivers/platform/x86/apple-gmux.c
+@@ -74,6 +74,7 @@
+ 	acpi_handle dhandle;
+ 	int gpe;
+ 	bool external_switchable;
++	bool runtime_pm_external_unplugged;
+ 	enum vga_switcheroo_client_id switch_state_display;
+ 	enum vga_switcheroo_client_id switch_state_ddc;
+ 	enum vga_switcheroo_client_id switch_state_external;
+@@ -1125,7 +1126,8 @@
+ 	return false;
+ }
+ 
+-bool apple_gmux_runtime_pm_available(struct pci_dev *pdev)
++bool apple_gmux_runtime_pm_available(struct pci_dev *pdev,
++				     bool external_unplugged_policy)
+ {
+ 	struct pci_dev *igd;
+ 	struct apple_gmux_pci_identity intel_id, radeon_id;
+@@ -1209,13 +1211,15 @@
+ 			 display, ddc);
+ 		goto out;
+ 	}
+-	/* External ports are physically routed to the Radeon on this model.
+-	 * Until an Intel hotplug/wake path is qualified, require a switchable
+-	 * GMUX topology with those ports already routed to Intel.
++	/* Thunderbolt-equipped Retina MacBook Pros keep this external route on
++	 * the Radeon (GMUX value 3). Indexed hotplug notification currently
++	 * clears status but cannot wake a suspended GPU. Require an explicit
++	 * operator assertion that external display/audio stays disconnected.
+ 	 */
+-	if (!apple_gmux_data->external_switchable || external != 2) {
++	if (apple_gmux_data->external_switchable ? external != 2 :
++	    (external != 3 || !external_unplugged_policy)) {
+ 		dev_warn(&pdev->dev,
+-			 "GMUX runtime PM refused: external display routing/wake is not qualified (external=0x%02x)\n",
++			 "GMUX runtime PM refused: external route 0x%02x requires Intel routing or amdgpu.gmux_external_unplugged=1 with all external display/audio disconnected\n",
+ 			 external);
+ 		goto out;
+ 	}
+@@ -1225,6 +1229,7 @@
+ 		.force_igd = force_igd && apple_gmux_data->force_igd_active,
+ 		.default_igd = vga_default_device() == igd,
+ 		.external_switchable = apple_gmux_data->external_switchable,
++		.external_unplugged_policy = external_unplugged_policy,
+ 		.version_major = apple_gmux_data->version_major,
+ 		.version_minor = apple_gmux_data->version_minor,
+ 		.version_release = apple_gmux_data->version_release,
+@@ -1248,6 +1253,9 @@
+ 			   APPLE_GMUX_STATE_ON_OBSERVED ||
+ 		   apple_gmux_data->power_state == APPLE_GMUX_STATE_ON_ACK;
+ 	mutex_unlock(&apple_gmux_data->power_lock);
++	if (eligible)
++		WRITE_ONCE(apple_gmux_data->runtime_pm_external_unplugged,
++			   external_unplugged_policy);
+ 	if (!eligible) {
+ 		dev_warn(&pdev->dev,
+ 			 "GMUX runtime PM refused: power state is not observed or acknowledged on\n");
+@@ -1287,7 +1295,8 @@
+ 	};
+ 	if (!apple_gmux_radeon_identity_matches(&radeon_id))
+ 		return 0;
+-	if (!apple_gmux_runtime_pm_available(pdev))
++	if (!apple_gmux_runtime_pm_available(pdev,
++			READ_ONCE(apple_gmux_data->runtime_pm_external_unplugged)))
+ 		return -EAGAIN;
+ 
+ 	mutex_lock(&apple_gmux_data->power_lock);
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -220,7 +220,8 @@
+ 	return acpi_dev_found(GMUX_ACPI_HID);
+ }
+ 
+-bool apple_gmux_runtime_pm_available(struct pci_dev *pdev);
++bool apple_gmux_runtime_pm_available(struct pci_dev *pdev,
++				     bool external_unplugged_policy);
+ int apple_gmux_runtime_pm_pci_ready(struct pci_dev *pdev);
+ 
+ #else  /* !CONFIG_APPLE_GMUX */
+@@ -230,7 +231,8 @@
+ 	return false;
+ }
+ 
+-static inline bool apple_gmux_runtime_pm_available(struct pci_dev *pdev)
++static inline bool apple_gmux_runtime_pm_available(struct pci_dev *pdev,
++						   bool external_unplugged_policy)
+ {
+ 	return false;
+ }
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -179,6 +179,7 @@
+ extern int amdgpu_aspm;
+ extern int amdgpu_runtime_pm;
+ extern bool amdgpu_gmux_runpm;
++extern bool amdgpu_gmux_external_unplugged;
+ extern uint amdgpu_ip_block_mask;
+ extern int amdgpu_bapm;
+ extern int amdgpu_deep_color;
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -472,7 +472,8 @@
+ 				 "GMUX runtime PM refused: keep amdgpu.runpm at its default -1; use only amdgpu.gmux_runpm=1\n");
+ 			return;
+ 		}
+-		if (!apple_gmux_runtime_pm_available(adev->pdev)) {
++		if (!apple_gmux_runtime_pm_available(
++			    adev->pdev, amdgpu_gmux_external_unplugged)) {
+ 			dev_warn(adev->dev,
+ 				 "GMUX runtime PM requested but this system failed the exact hardware or routing guards\n");
+ 			return;
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -165,6 +165,7 @@
+ int amdgpu_aspm = -1;
+ int amdgpu_runtime_pm = -1;
+ bool amdgpu_gmux_runpm;
++bool amdgpu_gmux_external_unplugged;
+ uint amdgpu_ip_block_mask = 0xffffffff;
+ int amdgpu_bapm = -1;
+ int amdgpu_deep_color;
+@@ -414,6 +415,11 @@
+ 		 "Opt-in indexed Apple GMUX runtime PM for the qualified MacBookPro11,5 (default disabled)");
+ module_param_named(gmux_runpm, amdgpu_gmux_runpm, bool, 0444);
+ 
++MODULE_PARM_DESC(gmux_external_unplugged,
++		 "Allow experimental GMUX runtime PM with fixed Radeon external routing; operator asserts no external display/audio is connected or hotplugged for this boot (default disabled)");
++module_param_named(gmux_external_unplugged,
++		   amdgpu_gmux_external_unplugged, bool, 0444);
++
+ /**
+  * DOC: ip_block_mask (uint)
+  * Override what IP blocks are enabled on the GPU. Each GPU is a collection of IP blocks (gfx, display, video, etc.).
+@@ -2971,7 +2977,8 @@
+ 		return -EBUSY;
+ 	}
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+-	    !apple_gmux_runtime_pm_available(pdev))
++	    !apple_gmux_runtime_pm_available(
++		    pdev, amdgpu_gmux_external_unplugged))
+ 		return -EBUSY;
+ 
+ 	ret = amdgpu_runtime_idle_check_display(dev);
+--- a/lib/kunit/apple-gmux-power-test.c
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -335,6 +335,12 @@
+ 	topology.ddc = 1;
+ 	topology.external_switchable = false;
+ 	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.external = 3;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.external_unplugged_policy = true;
++	KUNIT_EXPECT_TRUE(test, apple_gmux_runtime_topology_matches(&topology));
++	topology.external = 2;
++	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));
+ 	topology.external_switchable = true;
+ 	topology.external = 3;
+ 	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(&topology));

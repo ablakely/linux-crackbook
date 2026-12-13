@@ -1,0 +1,63 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 13/13] drm/amdgpu: roll back partial GMUX runtime suspend
+
+If AMDGPU suspend fails after partial IP teardown, restore the still-powered
+GPU before returning an error. Never allow switcheroo to remove GMUX power
+unless driver quiesce completed. Keep accesses blocked if that recovery fails.
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2566,6 +2566,9 @@
+ 		}
+ 		pm_runtime_forbid(dev->dev);
+ 		pm_runtime_dont_use_autosuspend(dev->dev);
++		if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++		    (adev->no_hw_access || !READ_ONCE(adev->gmux_hw_ready)))
++			gmux_access_lost = true;
+ 	}
+ 
+ 	if (!gmux_access_lost)
+@@ -2977,6 +2980,12 @@
+ 		return -EBUSY;
+ 	}
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    (adev->no_hw_access || !READ_ONCE(adev->gmux_hw_ready))) {
++		dev_err(dev,
++			"refusing runtime suspend while GMUX/driver recovery is required\n");
++		return -EIO;
++	}
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+ 	    !apple_gmux_runtime_pm_available(
+ 		    pdev, amdgpu_gmux_external_unplugged))
+ 		return -EBUSY;
+@@ -3024,6 +3033,30 @@
+ 	}
+ 	ret = amdgpu_device_suspend(drm_dev, false);
+ 	if (ret) {
++		int resume_ret = 0;
++
++		/* Suspend can fail after partially quiescing IP blocks (for example,
++		 * resource eviction). GMUX and PCI are still on here, so restore the
++		 * driver before returning an error. Switcheroo must not cut the rail
++		 * unless this callback reports a completed suspend.
++		 */
++		if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++			WRITE_ONCE(adev->gmux_resume_access, true);
++			resume_ret = amdgpu_device_resume(drm_dev, false);
++			WRITE_ONCE(adev->gmux_resume_access, false);
++			if (resume_ret) {
++				WRITE_ONCE(adev->gmux_hw_ready, false);
++				adev->no_hw_access = true;
++				smp_mb();
++				/* Rails and PCI D0 are still intact; stop new DMA before
++				 * leaving the quarantined function for driver removal.
++				 */
++				pci_clear_master(pdev);
++				dev_err(dev,
++					"runtime suspend failed (%d) and partial-suspend rollback failed (%d); Radeon remains powered, DMA and register access blocked\n",
++					ret, resume_ret);
++			}
++		}
+ 		adev->in_runpm = false;
+ 		if (adev->pm.rpm_mode == AMDGPU_RUNPM_BOCO)
+ 			adev->mp1_state = PP_MP1_STATE_NONE;

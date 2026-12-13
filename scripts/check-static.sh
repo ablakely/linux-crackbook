@@ -24,11 +24,19 @@ grep -Fq 'bool amdgpu_gmux_runpm;' "$root/patches/0006-amdgpu-indexed-gmux-runti
 grep -Fq 'module_param_named(gmux_runpm, amdgpu_gmux_runpm, bool, 0444);' \
 	"$root/patches/0006-amdgpu-indexed-gmux-runtime-pm.patch"
 grep -Fq 'amdgpu_runtime_pm != -1' "$root/patches/0006-amdgpu-indexed-gmux-runtime-pm.patch"
+grep -Fq 'amdgpu_gmux_external_unplugged' "$root/patches/0010-amdgpu-gmux-external-route-policy.patch"
+grep -Fq 'external_unplugged_policy' "$root/patches/0010-amdgpu-gmux-external-route-policy.patch"
+grep -Fq 'init_completion(&gmux_data->powerchange_done)' \
+	"$root/patches/0011-apple-gmux-initialize-completion-before-notify.patch"
+grep -Fq 'amdgpu_device_detect_runtime_pm_mode(adev)' \
+	"$root/patches/0012-amdgpu-detect-runtime-pm-once.patch"
+grep -Fq 'partial-suspend rollback failed' \
+	"$root/patches/0013-amdgpu-gmux-suspend-rollback.patch"
 grep -Fq 'apple_gmux_register_access_allowed' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
 grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
-grep -Fq 'pkgrel=3' "$pkg"
+grep -Fq 'pkgrel=4' "$pkg"
 grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
