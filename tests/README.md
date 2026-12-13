@@ -9,6 +9,7 @@ scripts/check-static.sh
 tests/test-grub-entry-generator.sh
 tests/test-pci-vendor-identities.sh
 tests/test-switcheroo-gmux-domain.sh
+tests/test-gpu-hda-runtime-link.sh
 tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
@@ -40,6 +41,8 @@ python3 tools/testing/kunit/kunit.py run \
 On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; after patch 0018 the updated suite passed 14 tests under QEMU TCG because `/dev/kvm` is unavailable on THICCpad. The suite exercises shared transition, identity/topology, PCI restore-order, and policy helpers. It does not execute the complete GMUX driver, VGA switcheroo runtime PM callbacks, AMDGPU driver callbacks, actual indexed I/O/GPE, HDA, PRIME, external displays, system sleep, or hardware power transitions. See `runtime-pm-qualification.md` for outstanding integration and physical gates.
 
 `test-switcheroo-gmux-domain.sh` is a source-level regression check for the production callback wiring: only the explicit GMUX domain resolves the optional apple-gmux readiness export; generic AMDGPU PX and nouveau use the original resume path. It does not execute the kernel callbacks or qualify hardware.
+
+`test-gpu-hda-runtime-link.sh` inspects the pinned PCI final-fixup path for the GPU HDA supplier/consumer link, its stateless runtime-PM flags, the runtime-PM allowance on the consumer, and the driver-core documentation of supplier ordering. It does not execute HDA callbacks, test audio streaming, or qualify operation while Radeon is powered off.
 
 `test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, BCLM output, and detection of a changed selected key between reads. It does not exercise the physical SMC or prevent selector races with another process.
 
