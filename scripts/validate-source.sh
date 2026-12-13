@@ -34,6 +34,7 @@ series=(
   patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
   patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
   patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
+  patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (

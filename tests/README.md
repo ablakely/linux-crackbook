@@ -66,3 +66,5 @@ The same test verifies patch 0025 guards each top-level/deferred IH consumer and
 `test-promotion-record.sh` verifies candidate metadata, rejects stable promotion without a distinct recovery artifact, and detects changed package bytes and path traversal. It exercises local record validation only; it does not sign repository metadata, prove qualification claims, or test pacman promotion.
 
 test-gmux-dm-work-guard.sh statically checks that queued Display Core idle/vblank work skips hardware-facing callbacks after GMUX access loss and still releases its software references. It cannot execute the callbacks or serialize a concurrent transition already in progress.
+
+`test-gmux-dm-async-work-guard.sh` statically checks readiness tests before queued VRR, DMUB, HPD RX and HDMI debounce hardware-facing work and verifies retained work/reference cleanup. It does not execute callbacks or serialize a transition racing a worker already inside Display Core.

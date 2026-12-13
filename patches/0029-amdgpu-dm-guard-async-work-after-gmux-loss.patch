@@ -1,0 +1,88 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 29/29] drm/amd/display: guard asynchronous DC workers after GMUX loss
+
+Asynchronous VRR, DMUB, HPD RX and HDMI debounce workers can reach Display
+Core after a failed GMUX-backed resume. Refuse their hardware-facing work
+when the device is quarantined while retaining stream, connector and work
+object cleanup.
+
+This does not serialize in-flight DC work against a transition.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -539,7 +539,8 @@
+ 	struct dc_crtc_timing_adjust *adjust = work->adjust;
+ 
+ 	mutex_lock(&adev->dm.dc_lock);
+-	dc_stream_adjust_vmin_vmax(adev->dm.dc, stream, adjust);
++	if (!amdgpu_device_skip_hw_access(adev))
++		dc_stream_adjust_vmin_vmax(adev->dm.dc, stream, adjust);
+ 	mutex_unlock(&adev->dm.dc_lock);
+ 
+ 	dc_stream_release(stream);
+@@ -999,7 +1000,8 @@
+ 		return;
+ 	}
+ 
+-	if (dmub_hpd_wrk->dmub_notify->type < ARRAY_SIZE(dmub_hpd_wrk->adev->dm.dmub_callback)) {
++	if (!amdgpu_device_skip_hw_access(dmub_hpd_wrk->adev) &&
++	    dmub_hpd_wrk->dmub_notify->type < ARRAY_SIZE(dmub_hpd_wrk->adev->dm.dmub_callback)) {
+ 		dmub_hpd_wrk->adev->dm.dmub_callback[dmub_hpd_wrk->dmub_notify->type](dmub_hpd_wrk->adev,
+ 		dmub_hpd_wrk->dmub_notify);
+ 	}
+@@ -1632,7 +1634,14 @@
+ 
+ 	dc_link = aconnector->dc_link;
+ 
++	if (amdgpu_device_skip_hw_access(adev))
++		goto skip;
++
+ 	mutex_lock(&aconnector->hpd_lock);
++	if (amdgpu_device_skip_hw_access(adev)) {
++		mutex_unlock(&aconnector->hpd_lock);
++		goto skip;
++	}
+ 	if (!dc_link_detect_connection_type(dc_link, &new_connection_type))
+ 		drm_err(adev_to_drm(adev), "KMS: Failed to detect connector\n");
+ 	mutex_unlock(&aconnector->hpd_lock);
+@@ -1653,6 +1662,10 @@
+ 	}
+ 
+ 	mutex_lock(&adev->dm.dc_lock);
++	if (amdgpu_device_skip_hw_access(adev)) {
++		mutex_unlock(&adev->dm.dc_lock);
++		goto skip;
++	}
+ 	if (offload_work->data.bytes.device_service_irq.bits.AUTOMATED_TEST) {
+ 		dc_link_dp_handle_automated_test(dc_link);
+ 
+@@ -4006,11 +4019,13 @@
+ 
+ 	/* Re-detect the display */
+ 	scoped_guard(mutex, &adev->dm.dc_lock) {
+-		if (dc->caps.ips_support && dc->ctx->dmub_srv->idle_allowed) {
+-			dc_allow_idle_optimizations(dc, false);
+-			reallow_idle = true;
++		if (!amdgpu_device_skip_hw_access(adev)) {
++			if (dc->caps.ips_support && dc->ctx->dmub_srv->idle_allowed) {
++				dc_allow_idle_optimizations(dc, false);
++				reallow_idle = true;
++			}
++			ret = dc_link_detect(aconnector->dc_link, DETECT_REASON_HPD);
+ 		}
+-		ret = dc_link_detect(aconnector->dc_link, DETECT_REASON_HPD);
+ 	}
+ 
+ 	if (ret) {
+@@ -4044,7 +4059,8 @@
+ 	}
+ 
+ 	scoped_guard(mutex, &adev->dm.dc_lock) {
+-		if (reallow_idle && dc->caps.ips_support)
++		if (!amdgpu_device_skip_hw_access(adev) && reallow_idle &&
++		    dc->caps.ips_support)
+ 			dc_allow_idle_optimizations(dc, true);
+ 	}
+ }

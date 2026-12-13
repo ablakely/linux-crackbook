@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=17
+pkgrel=18
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -68,6 +68,7 @@ source=(
   patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
   patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
   patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
+  patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -107,6 +108,7 @@ sha256sums=(
   'c0eec29b7ef4e020005075b0e636d555ca4fd41bd6b7ca9e5c71181a41b29fc4'
   '097b295f340471ba624f3917cfb75fba7ee4924775f006a6d61c584e17fcba8e'
   '2c8da2b03e1a78588bac1929aa66b9c88183cdd66cc555631965fee41df73d20'
+  'ad881d6c37d26a3b0045e594f658dbea09d962ae6d0d00c53b6212e61c12e838'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')
