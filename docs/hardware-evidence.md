@@ -119,3 +119,8 @@ After Xorg restart/manual HDMI restore, owner-supplied DRM state showed Intel ca
 ## External HDMI signal-integrity observation (revision 2)
 
 Owner reports intermittent red pixels against dark terminal backgrounds on the external Dell HDMI monitor. Moving the HDMI cable immediately eliminated the artifacts; the owner plans to replace the cable. This is consistent with a marginal cable or connector, but that physical cause is not confirmed. Record HDMI steady-state operation as PASS with intermittent signal-integrity symptoms, not as an artifact-free result. The internal Intel Retina output remains PASS. Reverse PRIME scaling/cropping remains unresolved. The prior dual-monitor display sleep/wake result remains FAIL with root cause unresolved. Do not attribute the AMD Display Core status 28 warning or desktop freeze to this cable observation; a cable or connector issue could affect detection or wake, but that connection is unproven. DPMS and Xorg blanking remain disabled as a workaround. Do not request another disruptive wake test until a replacement cable is available and the owner authorizes it.
+
+
+## FaceTime HD camera PCI inventory
+
+The owner-supplied revision-2 PCI topology log captured 2026-12-12 lists a Broadcom “720p FaceTime HD Camera” at `0000:05:00.0`, behind PCI bridge `0000:00:1c.3`. The supplied log does not include the camera's numeric vendor/device/subsystem IDs or a camera driver/streaming test. Treat the topology label as evidence the camera is present, but do not claim `14e4:1570` or Linux camera functionality is hardware-qualified until a read-only numeric PCI inventory and a separately authorized camera test are supplied. See the upstream status and firmware provenance review in `upstream-references.md`.
