@@ -52,9 +52,11 @@ grep -Fq 'apple_gmux_register_access_allowed' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
 grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
-grep -Fq 'pkgrel=9' "$pkg"
+grep -Eq '^pkgrel=[1-9][0-9]*$' "$pkg"
 grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
+grep -Fq 'fbcon_for_each_registered_fb(i)' \
+	"$root/patches/0021-fbcon-select-registered-handoff.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then

@@ -34,6 +34,7 @@ patches=(
   patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
   patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch
   patches/0020-amdgpu-gmux-system-sleep-client-gate.patch
+  patches/0021-fbcon-select-registered-handoff.patch
 )
 hash_build_objects() {
 	(

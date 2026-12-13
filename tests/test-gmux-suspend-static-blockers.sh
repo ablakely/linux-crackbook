@@ -67,5 +67,5 @@ assert "if (amdgpu_gmux_runpm)" in detect
 assert "if (amdgpu_runtime_pm != -1)" in detect
 assert "amdgpu_runtime_pm = -2;" not in detect
 
-print("PASS: pinned build config creates a persistent fbdev DRM client; pkgrel-9 suspend gate and connected-connector policy conservatively block runtime suspend on this topology")
+print("PASS: pinned build config creates a persistent fbdev DRM client; current suspend gate and connected-connector policy conservatively block runtime suspend on this topology")
 PY
