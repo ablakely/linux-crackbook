@@ -86,6 +86,7 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	bash "$root/tests/test-gmux-vrr-work-drain.sh" "$root/build/patch-validation"
 	bash "$root/tests/test-gmux-vrr-suspend-drain.sh" "$root/build/patch-validation"
 	bash "$root/tests/test-gmux-dm-irq-lifetime.sh" "$root/build/patch-validation"
+bash "$root/tests/test-gmux-hpd-work-reference.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
