@@ -66,6 +66,8 @@ Phase 2 physical result: the owner qualified the corrected Intel route, native R
 - [ ] Complete forced PCI removal and device-loss review, and validate system-sleep veto/PM-core bookkeeping. The guard is source-implemented but unexecuted. Full-kernel candidate build and physical PM remain gated.
 - [x] Run the cumulative 14-case `apple-gmux-power-transition` KUnit suite with a QEMU x86_64 test kernel and TCG after UML execution was blocked by ptrace policy.
 - [x] Bound the applesmc charge-key discovery helper's index count and data length, validate exact read lengths, and add synthetic regression fixtures. No SMC key data was written.
+- [x] Recheck the applesmc helper against Linux 6.18.67 sysfs callbacks; add a best-effort post-read key-name check and a synthetic selector-change fixture. This detects common interleaving but cannot serialize the shared selector. The supplied runtime-PM evidence directory has ACPI/PCI data and no SMC key dump; owner hardware capability remains unknown.
+- [x] Run ACPI inspection against the owner-supplied table directory with pinned iASL; it reports no `_PR3` nameseg in the DSDT/SSDT namespace. This agrees with prior source/evidence review and does not establish any SMC charging-key support.
 - [x] Remove four stale package-inspection extraction directories after confirming no package build/transaction was active; preserve all candidate archives, the newest extraction, source archives, fingerprints, and prepared source.
 - [ ] Retrieve or recover real pkgrel-2 package/image/initramfs/module inputs. No pkgrel-2 package archives were found in THICCpad's project package cache or local project search. Follow the read-only CrackBook retrieval procedure in `docs/recovery.md`; do not build a real recovery package until hashes and matching contents are verified.
 - [ ] Close the failed-resume DRM release/postclose cleanup gap before any physical runtime PM qualification; patch 0015 only suppresses media close jobs after failed resume. Current source audit found earlier `.release` fence/userqueue cleanup plus subsequent VM/CSA/seq64 teardown and PRT MMIO. No cleanup quarantine/defer contract is qualified.
@@ -94,7 +96,8 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 
 ## Future project roadmap (separate workstreams)
 
-- Automated Arch LTS kernel maintenance and source refresh qualification.
+- [x] Add isolated source-refresh manifest generation and ordered patch-drift audit tools with synthetic fixtures; see `docs/arch-kernel-maintenance.md`. They record pinned local inputs but do not fetch moving refs or verify Arch/kernel signatures.
+- Automated Arch LTS update discovery, detached signature verification, full PKGBUILD evaluation, signed stable/candidate repositories, and promotion/rollback fixtures.
 - Signed stable and candidate package repositories.
 - FaceTime HD camera integration research and driver qualification. The Nov 2026 in-tree submission is unmerged and the existing driver maintainer objected to its submission/firmware completeness; monitor accepted upstream work and keep extracted Apple firmware out of this repository. See `docs/upstream-references.md`.
 - Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. The current standard-interface audit is in `docs/kernel-capability-interfaces.md`; a stable eligibility/state ABI remains open. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.

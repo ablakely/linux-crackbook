@@ -26,6 +26,25 @@ printf '\001\002' > "$fixture_dir/key_at_index_data"
 APPLESMC_SYSFS_ROOT="$root/platform" "$helper" > "$tmp/valid.out"
 grep -q 'key=BCLM type=ui16 length=2 data=0102' "$tmp/valid.out"
 
+root=$(mktemp -d "$tmp/raced.XXXX")
+fixture_dir="$root/platform/applesmc.768"
+mkdir -p "$fixture_dir"
+printf '1\n' > "$fixture_dir/key_count"
+: > "$fixture_dir/key_at_index"
+mkfifo "$fixture_dir/key_at_index_name"
+printf 'ui8\n' > "$fixture_dir/key_at_index_type"
+printf '1\n' > "$fixture_dir/key_at_index_data_length"
+printf '\001' > "$fixture_dir/key_at_index_data"
+(
+	printf 'BCLM\n' > "$fixture_dir/key_at_index_name"
+	sleep 0.1
+	printf 'OTHER\n' > "$fixture_dir/key_at_index_name"
+) &
+writer_pid=$!
+expect_fail selector-race "$root"
+wait "$writer_pid"
+grep -q 'selector changed while reading' "$tmp/selector-race.err"
+
 root=$(mktemp -d "$tmp/count.XXXX")
 fixture_dir="$root/platform/applesmc.768"
 mkdir -p "$fixture_dir"
@@ -59,4 +78,4 @@ printf '\001' > "$fixture_dir/key_at_index_data"
 expect_fail short-read "$root"
 grep -q 'short or invalid data read' "$tmp/short-read.err"
 
-echo 'PASS: bounded key count, bounded data length, exact read length, and valid BCLM output'
+echo 'PASS: bounded key scan, exact read lengths, selector recheck, and valid BCLM output'

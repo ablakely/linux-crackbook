@@ -11,6 +11,8 @@ tests/test-switcheroo-gmux-domain.sh
 tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
+tests/test-patch-series-audit.sh
+tests/test-refresh-manifest.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
 ```
 
@@ -31,10 +33,12 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 
 `test-switcheroo-gmux-domain.sh` is a source-level regression check for the production callback wiring: only the explicit GMUX domain resolves the optional apple-gmux readiness export; generic AMDGPU PX and nouveau use the original resume path. It does not execute the kernel callbacks or qualify hardware.
 
-`test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, and BCLM output. It does not exercise the physical SMC or selector races with another process.
+`test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, BCLM output, and detection of a changed selected key between reads. It does not exercise the physical SMC or prevent selector races with another process.
 
 `test-gmux-suspend-rollback-error.sh` inspects the cumulative patched production runtime-suspend callback. It ensures the PCI D3hot transition rollback-failure branch remains quarantined and returns an error rather than reporting successful suspension. It is a source regression, not execution of the PM callback or a hardware transition.
 
 `test-gmux-open-file-gate.sh` inspects the actual patched AMDGPU open, runtime-suspend, system-sleep prepare, release, and postclose functions. It requires the PM reference before delayed IB-test work, transfer into each successful per-file context, retention through DRM/AMDGPU cleanup, a file-list suspend guard, and a system-sleep veto while PM users remain. It does not execute callbacks, validate PM-core usage accounting, or cover forced removal/device-loss behavior.
 
 `test-gmux-internal-client-gate.sh` checks the production runtime-suspend callback reads both DRM user and internal-client lists while holding `filelist_mutex`. This is a static source regression; it does not execute fbdev client operations or prove that an internal client has no outstanding GPU work.
+
+`test-patch-series-audit.sh` covers ordered patch application, already-present upstream changes, and conflicting drift. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. The companion scripts never fetch moving refs or modify the supplied packaging checkout. They do not replace signature verification, full Arch PKGBUILD review, candidate compilation, or package qualification.

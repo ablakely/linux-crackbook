@@ -52,6 +52,11 @@ for ((idx = 0; idx < count_num; idx++)); do
 		echo "short or invalid data read for $key: expected $length_num bytes" >&2
 		exit 1
 	}
+	key_after=$(<"$dev/key_at_index_name")
+	[[ $key_after == "$key" ]] || {
+		echo "applesmc key selector changed while reading index $idx ($key -> $key_after)" >&2
+		exit 1
+	}
 	printf 'index=%s key=%s type=%s length=%s data=' "$idx" "$key" "$type" "$length_num"
 	printf '%s' "$hex"
 	printf '\n'

@@ -8,7 +8,7 @@ The proposal reports tests on MacBookAir6,2 and MacBookPro13,1. No evidence esta
 
 ## Read-only owner inspection
 
-The helper reads BCLM/BFCL indexed key names, types, lengths, and data only. Writing `key_at_index` changes the driver's temporary shared selector; it does not issue an SMC key write. The subsequent `key_at_index_data` read returns the selected key. The helper rejects key counts above 4096, lengths above the pinned driver's 32-byte maximum, and short reads. No other process should concurrently use the `key_at_index_*` attributes. Applesmc exposes no lock for this global selector, so an unrelated reader can still race with this procedure.
+The helper reads BCLM/BFCL indexed key names, types, lengths, and data only. Writing `key_at_index` changes the driver's temporary shared selector; it does not issue an SMC key write. The subsequent `key_at_index_data` read returns the selected key. The helper rejects key counts above 4096, lengths above the pinned driver's 32-byte maximum, and short reads, then rereads the key name to detect a selector change during collection. No other process should concurrently use the `key_at_index_*` attributes. Applesmc exposes no lock spanning these sysfs operations, so the final name check is only best-effort detection, not an atomic snapshot or race prevention.
 
 On CrackBook, collect the model, kernel, battery, and driver context, then run the helper (copy it over if needed):
 
@@ -27,7 +27,7 @@ for p in /sys/class/power_supply/*; do
 done
 ```
 
-This procedure changes no charging behavior and writes no SMC key data. A missing key is useful evidence; do not infer support from another Mac model or a cosmetic BFCL key. No CrackBook key dump has been supplied, so hardware availability remains unknown.
+This procedure changes no charging behavior and writes no SMC key data. A missing key is useful evidence; do not infer support from another Mac model or a cosmetic BFCL key. The owner-supplied `~/crackbook-qualification/runtime-pm/` folder was reviewed and contains ACPI tables plus PCI evidence, but no applesmc key dump. Hardware availability remains unknown.
 
 ## Development direction
 
