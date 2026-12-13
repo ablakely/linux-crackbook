@@ -1,0 +1,30 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 27/27] drm/amdgpu: skip IRQ callbacks after GMUX access loss
+
+After GMUX hardware access is quarantined, fini_hw must not call per-IP
+interrupt-disable callbacks. Some callbacks can touch device state beyond
+the common MMIO accessor guard. Keep ordinary interrupt teardown unchanged
+while access is available.
+
+This is narrow callback exclusion; it does not establish that all other
+teardown callbacks or work are hardware-independent.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
+@@ -127,6 +127,14 @@
+ 	unsigned int i, j, k;
+ 	int r;
+ 
++	/* Do not call IP interrupt callbacks after GMUX access was lost. */
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    amdgpu_device_skip_hw_access(adev)) {
++		dev_warn(adev->dev,
++			 "GMUX access unavailable; skipping interrupt disable callbacks\n");
++		return;
++	}
++
+ 	spin_lock_irqsave(&adev->irq.lock, irqflags);
+ 	for (i = 0; i < AMDGPU_IRQ_CLIENTID_MAX; ++i) {
+ 		if (!adev->irq.client[i].sources)
