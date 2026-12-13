@@ -1,0 +1,60 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 28/28] drm/amd/display: guard queued DC work after GMUX loss
+
+GMUX access can be unavailable during failed-resume removal while AMDGPU
+drains its Display Core workqueues. Check access before idle optimization
+and vblank control work touches DC, and retain vblank stream/object cleanup
+on the early exit.
+
+This does not cancel work before physical power removal or serialize a
+transition already in progress; runtime PM remains unqualified.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
+@@ -201,9 +201,13 @@
+ 	idle_work->dm->idle_workqueue->running = true;
+ 
+ 	while (idle_work->enable) {
++		if (amdgpu_device_skip_hw_access(idle_work->dm->adev))
++			break;
++
+ 		fsleep(HPD_DETECTION_PERIOD_uS);
+ 		mutex_lock(&idle_work->dm->dc_lock);
+-		if (!idle_work->dm->dc->idle_optimizations_allowed) {
++		if (amdgpu_device_skip_hw_access(idle_work->dm->adev) ||
++		    !idle_work->dm->dc->idle_optimizations_allowed) {
+ 			mutex_unlock(&idle_work->dm->dc_lock);
+ 			break;
+ 		}
+@@ -212,6 +216,10 @@
+ 		mutex_unlock(&idle_work->dm->dc_lock);
+ 		fsleep(HPD_DETECTION_TIME_uS);
+ 		mutex_lock(&idle_work->dm->dc_lock);
++		if (amdgpu_device_skip_hw_access(idle_work->dm->adev)) {
++			mutex_unlock(&idle_work->dm->dc_lock);
++			break;
++		}
+ 
+ 		if (!amdgpu_dm_is_headless(idle_work->dm->adev) &&
+ 		    !amdgpu_dm_psr_is_active_allowed(idle_work->dm)) {
+@@ -251,6 +259,10 @@
+ 	struct amdgpu_display_manager *dm = vblank_work->dm;
+ 
+ 	mutex_lock(&dm->dc_lock);
++
++	/* Remove can follow a failed GMUX resume; do not touch DC in that state. */
++	if (amdgpu_device_skip_hw_access(dm->adev))
++		goto out_unlock;
+ 
+ 	if (vblank_work->enable)
+ 		dm->active_vblank_irq_count++;
+@@ -281,6 +293,7 @@
+ 		dc_allow_idle_optimizations(dm->dc, true);
+ 	}
+ 
++out_unlock:
+ 	mutex_unlock(&dm->dc_lock);
+ 
+ 	dc_stream_release(vblank_work->stream);

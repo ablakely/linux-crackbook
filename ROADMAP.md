@@ -122,3 +122,8 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 - Investigate SMC battery charge-limit capability after stable power-management qualification. Current Linux lacks BCLM support; the upstream proposal has not qualified MacBookPro11,5. Owner read-only key evidence is outstanding; never write undocumented SMC keys. See `docs/battery-charge-limit.md`.
 
 Runtime PM remains outside the completed Phase 1 baseline and unqualified on hardware.
+
+- [x] Patch 0028 guards queued AMD Display Core idle/vblank work after GMUX access loss, keeps vblank stream/object cleanup, and adds a production-source ordering regression. The guard is deliberately limited: it does not serialize a worker already inside DC against a concurrent transition.
+- [ ] Resolve remaining in-flight DC work, forced-removal VM/fence teardown, and production callback concurrency. Do not activate runtime PM while these remain open.
+
+Pkgrel-17 source work (2026-12-13): patch 0028 applies cumulatively to the pinned Linux 6.18.67 tree. Checkpatch strict reports zero warnings. The fail-fast applicable shell regression sweep, source checks, ACPI inspection, synthetic package coexistence, patch hash verification and `makepkg --printsrcinfo` pass. Focused `amdgpu_dm_crtc.o` compilation passes through Kbuild's AMDGPU display include path; the retained pkgrel-6 source/object/command file were restored byte-for-byte. This is focused compilation, not a pkgrel-17 full kernel build or package. The 14-case helper KUnit suite remains the previously recorded QEMU TCG result; this patch does not change its helpers. Do not claim runtime-PM callback or hardware qualification.
