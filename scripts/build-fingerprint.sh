@@ -40,6 +40,7 @@ patches=(
   patches/0024-amdgpu-gmux-release-remove-serialization.patch
   patches/0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch
   patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
+  patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
 )
 hash_build_objects() {
 	(

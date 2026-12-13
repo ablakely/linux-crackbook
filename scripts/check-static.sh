@@ -67,6 +67,8 @@ grep -Fq 'amdgpu_irq_quiesce(adev)' \
 	"$root/patches/0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch"
 grep -Fq 'skipping IP state changes' \
 	"$root/patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch"
+grep -Fq 'skipping interrupt disable callbacks' \
+	"$root/patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
