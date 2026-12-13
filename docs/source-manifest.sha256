@@ -34,3 +34,4 @@ c0eec29b7ef4e020005075b0e636d555ca4fd41bd6b7ca9e5c71181a41b29fc4  patches/0026-a
 2c8da2b03e1a78588bac1929aa66b9c88183cdd66cc555631965fee41df73d20  patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
 ad881d6c37d26a3b0045e594f658dbea09d962ae6d0d00c53b6212e61c12e838  patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
 a870523a2bc5db1ac6f830e0b74f1dce086f863481c9b5c134b0fd64581282f7  patches/0030-amdgpu-dm-flush-pending-idle-work.patch
+b4220c1b8e1c98cd99fdf8df7698222062846bc54eac3f8825b75f0e7cbd4503  patches/0031-amdgpu-dm-drain-vrr-offload-work.patch
