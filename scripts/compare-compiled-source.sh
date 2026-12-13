@@ -49,6 +49,7 @@ series=(
   patches/0031-amdgpu-dm-drain-vrr-offload-work.patch
   patches/0032-amdgpu-dm-flush-vrr-before-d3.patch
   patches/0033-amdgpu-dm-irq-handler-lifetime.patch
+  patches/0034-amdgpu-gmux-hpd-work-reference.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u

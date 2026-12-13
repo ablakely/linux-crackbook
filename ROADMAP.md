@@ -154,3 +154,9 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Focused compile of `amdgpu_dm_irq.o` passed; original pkgrel-6 source/object/command/config artifacts were restored and checksummed.
 - [ ] Full candidate build/package remains deferred until outstanding failed-resume cleanup, PM callback, and DC transition barriers are resolved. No IRQ callback race or physical transition has been qualified.
 - [ ] Continue the failed-resume DRM teardown and practical runtime-PM lifecycle audits; runtime PM remains default-disabled.
+
+# pkgrel 23 legacy DCE HPD work protection (2026-12-13)
+
+- [x] Keep the Verde/DCE6 AMDGPU hotplug worker from overlapping GMUX runtime suspend or PCI removal: hold the unplug guard and an active-only runtime-PM reference; skip without waking suspended Radeon (patch 0034).
+- [x] Add a production-source regression, fingerprint/manifests and qualify focused `amdgpu_display.o` compile; source/object/command/config artifacts restored and verified.
+- [ ] Full package build deferred until the remaining callback/lifecycle blockers are resolved. No race execution or physical qualification; automatic external hotplug wake remains unsupported.

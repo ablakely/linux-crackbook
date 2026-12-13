@@ -47,6 +47,7 @@ patches=(
   patches/0031-amdgpu-dm-drain-vrr-offload-work.patch
   patches/0032-amdgpu-dm-flush-vrr-before-d3.patch
   patches/0033-amdgpu-dm-irq-handler-lifetime.patch
+  patches/0034-amdgpu-gmux-hpd-work-reference.patch
 )
 hash_build_objects() {
 	(
@@ -92,7 +93,7 @@ if [[ $mode == record-resume || $mode == verify-resume ]]; then
     cd "$root"
     sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
       scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh \
-      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh \
+      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh \
       dist/linux-6.18.67.tar.xz "${patches[@]}"
     cd "$src"
     sha256sum "${resume_artifacts[@]}" "${patched[@]}"
