@@ -45,6 +45,7 @@ series=(
   patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
   patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
   patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
+  patches/0030-amdgpu-dm-flush-pending-idle-work.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u
