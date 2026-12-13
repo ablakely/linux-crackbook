@@ -43,10 +43,10 @@ capture() {
 } >"$out/metadata.txt"
 
 capture kernel-command-line cat /proc/cmdline
-capture gpu-pci lspci -nnvv -s 00:01.0 -s 00:02.0 -s 01:00.0 -s 01:00.1
-capture switcheroo cat /sys/kernel/debug/vgaswitcheroo/switch
-capture recent-kernel-journal journalctl -k -b --no-pager --since '10 minutes ago'
-capture recent-system-journal journalctl -b --no-pager --since '10 minutes ago'
+capture gpu-pci timeout 10s lspci -nnvv -s 00:01.0 -s 00:02.0 -s 01:00.0 -s 01:00.1
+capture switcheroo timeout 5s cat /sys/kernel/debug/vgaswitcheroo/switch
+capture recent-kernel-journal timeout 15s journalctl -k -b --no-pager --since '10 minutes ago' --lines=2000
+capture recent-system-journal timeout 15s journalctl -b --no-pager --since '10 minutes ago' --lines=2000
 
 {
 	for device in 0000:00:02.0 0000:01:00.0 0000:01:00.1; do
@@ -80,7 +80,8 @@ if [[ -r /sys/kernel/debug/dri/0/state || -r /sys/kernel/debug/dri/1/state ]]; t
 		for state in /sys/kernel/debug/dri/*/state; do
 			[[ -r $state ]] || continue
 			printf '\n[%s]\n' "$state"
-			cat "$state"
+			timeout 5s head -c 1048576 -- "$state"
+			printf '\n[state read exit status: %d]\n' "$?"
 		done
 	} >"$out/drm-atomic-state.txt" 2>&1
 fi
