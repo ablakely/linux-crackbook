@@ -26,3 +26,4 @@ ad9ea3221cabc8f74efdd3884c5b89015390fd6df29fa646388532f0e73ad6a0  patches/0019-a
 e21bafae509183c9c64d80f868a2b8c036aff9c39c5e51992448fe194c1b5c84  patches/0020-amdgpu-gmux-system-sleep-client-gate.patch
 80fd5d4ed37808adf5cf2523107390ebfd34932dc18c9f7dd62de148f0865d30  patches/0021-fbcon-select-registered-handoff.patch
 5b1f4c30ac40a78f3cda07c71262bc445e59331ad4209475749f16ebaa66d1ba  patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch
+52678257e0da1018bcf9c9a6c2b41e151a74fd4d4a153d3be60caac609229138  patches/0023-amdgpu-skip-kms-shutdown-on-device-loss.patch

@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=11
+pkgrel=12
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -62,6 +62,7 @@ source=(
   patches/0020-amdgpu-gmux-system-sleep-client-gate.patch
   patches/0021-fbcon-select-registered-handoff.patch
   patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch
+  patches/0023-amdgpu-skip-kms-shutdown-on-device-loss.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -95,6 +96,7 @@ sha256sums=(
   'e21bafae509183c9c64d80f868a2b8c036aff9c39c5e51992448fe194c1b5c84'
   '80fd5d4ed37808adf5cf2523107390ebfd34932dc18c9f7dd62de148f0865d30'
   '5b1f4c30ac40a78f3cda07c71262bc445e59331ad4209475749f16ebaa66d1ba'
+  '52678257e0da1018bcf9c9a6c2b41e151a74fd4d4a153d3be60caac609229138'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')

@@ -1,0 +1,32 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH] drm/amdgpu: skip KMS hardware shutdown after access loss
+
+When GMUX resume or PCI recovery has quarantined the GPU, the physical
+state is unknown and AMD Display Core atomic shutdown can issue MMIO.
+Skip only that hardware-dependent display disable sequence in fini_hw,
+report that shutdown was skipped, and retain the managed DRM cleanup path.
+This does not claim every AMDGPU teardown callback is safe when hardware
+access is unavailable.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -5125,10 +5125,15 @@
+ 	/* disable all interrupts */
+ 	amdgpu_irq_disable_all(adev);
+ 	if (adev->mode_info.mode_config_initialized) {
+-		if (!drm_drv_uses_atomic_modeset(adev_to_drm(adev)))
++		if (amdgpu_device_skip_hw_access(adev)) {
++			dev_warn(adev->dev,
++				 "GPU access unavailable; skipping KMS hardware shutdown; "
++				 "managed DRM cleanup remains pending\n");
++		} else if (!drm_drv_uses_atomic_modeset(adev_to_drm(adev))) {
+ 			drm_helper_force_disable_all(adev_to_drm(adev));
+-		else
++		} else {
+ 			drm_atomic_helper_shutdown(adev_to_drm(adev));
++		}
+ 	}
+ 	amdgpu_fence_driver_hw_fini(adev);
+ 
