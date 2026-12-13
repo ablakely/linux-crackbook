@@ -4,6 +4,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
+"$root/tests/test-detached-signature.sh"
 grep -Fq 'static bool force_igd;' "$gmux"
 grep -Fq 'module_param(force_igd, bool, 0444);' "$gmux"
 grep -Fq 'DMI_SYS_VENDOR, "Apple Inc."' "$gmux"

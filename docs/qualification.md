@@ -290,3 +290,10 @@ The ordered 30-patch cumulative source application, strict checkpatch (0 warning
 Focused Kbuild compiled `amdgpu_dm.o` and `amdgpu_dm_crtc.o` using the retained pkgrel-6 prepared configuration and correct AMDGPU display target paths. Source files, existing objects, command files and configuration were restored and byte-compared. Peak sampled package temperature was 60°C; free disk remained about 76 GiB.
 
 This is not a full kernel/modules build or package. No pkgrel-19 package hashes exist. Static work-order tests do not execute queue/teardown interleavings. The fix closes the identified pending idle-work free race but does not serialize other in-flight DC callbacks against hardware loss. Runtime PM remains default-disabled, physically unqualified and not ready for installation.
+
+
+## Detached signature verifier tooling
+
+`scripts/verify-detached-signature.sh` verifies a detached signature with real `gpgv` only after the caller supplies an independently trusted keyring SHA-256 and signer fingerprint. It copies the keyring, payload, and signature into a private temporary directory, checks the keyring digest, and requires exactly one `VALIDSIG` whose signing or primary fingerprint matches the pin. `tests/test-detached-signature.sh` exercises fail-closed status parsing and mutation cases with a mocked `gpgv` protocol fixture; it does not provide cryptographic qualification.
+
+Real cryptographic smoke check: the helper successfully verified the locally cached signed `acpica-20260930-2-x86_64.pkg.tar.zst` using `/etc/pacman.d/gnupg/pubring.gpg`, keyring SHA-256 `b13f8f72036caf8d4e5a6c274990b27e717d1ac5b4b2b38d2a7cd71240a7e79d`, and primary signer fingerprint `991F6E3F0765CF6295888586139B09DA5BF0D338`. This validates the helper against real `gpgv`; it does not validate the provenance of an Arch kernel source signing key or the Arch package-signature workflow.
