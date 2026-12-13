@@ -1,0 +1,67 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 30/30] drm/amd/display: flush pending idle work before freeing
+
+The idle worker sets its running flag from the callback. Teardown must not
+use that flag to decide whether to flush: work can be queued but not yet
+running, leaving a use-after-free window when the workqueue state is freed.
+Stop its producer first, disable the worker, and flush unconditionally.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
+@@ -159,8 +159,8 @@
+ 			if (dm->idle_workqueue &&
+ 			    (dm->dc->config.disable_ips == DMUB_IPS_ENABLE) &&
+ 			    dm->dc->idle_optimizations_allowed &&
+-			    dm->idle_workqueue->enable &&
+-			    !dm->idle_workqueue->running)
++			    READ_ONCE(dm->idle_workqueue->enable) &&
++			    !READ_ONCE(dm->idle_workqueue->running))
+ 				schedule_work(&dm->idle_workqueue->work);
+ 		}
+ 	}
+@@ -198,9 +198,9 @@
+ 	struct idle_workqueue *idle_work;
+ 
+ 	idle_work = container_of(work, struct idle_workqueue, work);
+-	idle_work->dm->idle_workqueue->running = true;
++	WRITE_ONCE(idle_work->dm->idle_workqueue->running, true);
+ 
+-	while (idle_work->enable) {
++	while (READ_ONCE(idle_work->enable)) {
+ 		if (amdgpu_device_skip_hw_access(idle_work->dm->adev))
+ 			break;
+ 
+@@ -227,13 +227,13 @@
+ 			break;
+ 		}
+ 
+-		if (idle_work->enable) {
++		if (READ_ONCE(idle_work->enable)) {
+ 			dc_post_update_surfaces_to_stream(idle_work->dm->dc);
+ 			dc_allow_idle_optimizations(idle_work->dm->dc, true);
+ 		}
+ 		mutex_unlock(&idle_work->dm->dc_lock);
+ 	}
+-	idle_work->dm->idle_workqueue->running = false;
++	WRITE_ONCE(idle_work->dm->idle_workqueue->running, false);
+ }
+ 
+ struct idle_workqueue *idle_create_workqueue(struct amdgpu_device *adev)
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -2299,10 +2299,9 @@
+ 	}
+ 
+ 	if (adev->dm.idle_workqueue) {
+-		if (adev->dm.idle_workqueue->running) {
+-			adev->dm.idle_workqueue->enable = false;
+-			flush_work(&adev->dm.idle_workqueue->work);
+-		}
++		/* The work may be queued before the worker sets running. */
++		WRITE_ONCE(adev->dm.idle_workqueue->enable, false);
++		flush_work(&adev->dm.idle_workqueue->work);
+ 
+ 		kfree(adev->dm.idle_workqueue);
+ 		adev->dm.idle_workqueue = NULL;
