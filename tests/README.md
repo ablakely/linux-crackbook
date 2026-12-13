@@ -42,7 +42,7 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 
 `test-switcheroo-gmux-domain.sh` is a source-level regression check for the production callback wiring: only the explicit GMUX domain resolves the optional apple-gmux readiness export; generic AMDGPU PX and nouveau use the original resume path. It does not execute the kernel callbacks or qualify hardware.
 
-`test-gpu-hda-runtime-link.sh` inspects the pinned PCI final-fixup path for the GPU HDA supplier/consumer link, its stateless runtime-PM flags, the runtime-PM allowance on the consumer, and the driver-core documentation of supplier ordering. It does not execute HDA callbacks, test audio streaming, or qualify operation while Radeon is powered off.
+`test-gpu-hda-runtime-link.sh [SOURCE_TREE]` verifies the Linux source archive hash, extracts only `sound/hda/controllers/intel.c`, then checks the PCI HDA supplier/consumer fixup, PM-core supplier-reference order, GMUX audio-client detection, HDA runtime callbacks, and the GMUX switcheroo runtime path. It is a static source regression; it does not execute HDA callbacks, test audio streaming, or qualify operation while Radeon is powered off.
 
 `test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, BCLM output, and detection of a changed selected key between reads. It does not exercise the physical SMC or prevent selector races with another process.
 
