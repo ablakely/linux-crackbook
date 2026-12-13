@@ -1,6 +1,6 @@
 # AMDGPU failed-resume file teardown audit
 
-Source reviewed: the cumulative Linux 6.18.67 patch tree through patch 0018. This is source analysis; it is not callback execution or hardware qualification.
+Source reviewed: the cumulative Linux 6.18.67 patch tree through patch 0020. This is source analysis; it is not callback execution or hardware qualification.
 
 ## Close call path
 
@@ -30,7 +30,7 @@ In Linux 6.18.67, `drm_open()` runs the AMDGPU open callback before adding the r
 
 Patch 0018 gives successful GMUX DRM opens a runtime-PM reference for the complete `drm_file` lifetime. If resume fails before a new open, the callback returns the error before creating `fpriv`; the reference is not transferred on any failed open. This closes the ordinary runtime-suspend/open/close lifetime gap without leaking per-file state. The defensive list check is tested through the production callback source, while the held-reference lifecycle is checked by a static production-source regression. Neither test executes kernel PM callbacks.
 
-System-wide sleep does not necessarily honor runtime usage counts. Patch 0018 therefore tracks active GMUX client lifetimes in `adev->gmux_runtime_users` and makes AMDGPU `prepare` return `-EBUSY` while the count is nonzero. The counter is acquired before the open path requests/resumes the device and released only after failed-open rollback or full postclose cleanup. This prevents system sleep from forcing the device down during open-file cleanup or an in-flight open/close. It is intentionally conservative: a persistent Radeon DRM fd can temporarily veto system sleep while this experimental mode is active. Sleep is allowed after users close and PM references drain. Actual PM-core ordering and system-sleep behavior remain unexecuted.
+System-wide sleep does not necessarily honor runtime usage counts. Patch 0018 tracks active GMUX client lifetimes in `adev->gmux_runtime_users`; patch 0020 rechecks that counter in the actual `suspend`, `freeze`, and `poweroff` callbacks as well as `prepare`, closing the ordinary late-open window between callbacks. The counter is acquired before the open path requests/resumes the device and released only after failed-open rollback or full postclose cleanup. This is intentionally conservative: a persistent Radeon DRM fd can veto system sleep while this experimental mode is active. Callback/PM-core ordering is source-reviewed and statically checked but not executed, and kernel-internal clients are not represented by this counter.
 
 The prior patch 0015 behavior remains as a conservative secondary guard for UVD/VCE close jobs if an unexpected PM/device-loss state makes `gmux_runtime_ref` unavailable. It does not make the remaining cleanup safe in such a state. Forced PCI removal, system suspend/resume interaction, PM-core error bookkeeping, and device-loss cleanup still lack a verified contract. Keep runtime-PM physical activation blocked until those paths are source-reviewed and production-path tested or explicitly excluded by a sound kernel invariant.
 
@@ -41,3 +41,13 @@ Linux 6.18.67's `drm_client_open()` allocates an internal `drm_file` and adds it
 ## Independent suspend rollback defect fixed
 
 The cumulative source also returned success from the GMUX runtime-suspend callback when the PCI D3hot transition failed and the driver's rollback failed. That could tell switcheroo and the PM core that suspension completed despite the driver being quarantined. Patch 0017 changes the result to the original transition error, preserving the existing not-ready/no-hardware-access quarantine and preventing the switcheroo layer from treating the callback as a successful suspend. A source regression checks this production branch; runtime PM behavior remains unexecuted.
+
+## Forced PCI remove after failed GMUX resume: additional source review
+
+The cumulative remove path now has a focused static regression in `tests/test-gmux-remove-device-loss.sh`. It verifies that failed `pm_runtime_resume_and_get()` sets `no_hw_access` before DRM unplug, that unplug happens before KMS unload, and that unplugged fence teardown uses force completion instead of waiting for hardware. It also verifies the common AMDGPU 32-bit and byte MMIO accessors consult `amdgpu_device_skip_hw_access()`.
+
+The MacBookPro11,5 maps to CHIP_VERDE. Its indexed PCIe, PCIe-port, SMC, and UVD-context accessors in `si.c` use `RREG32`/`WREG32`, which expand to the common guarded accessors; this review found no raw `readl()`/`writel()` in those eight SI accessor bodies. This covers those register paths only. The static regression does not execute concurrent callbacks or prove all work items and IP teardown functions have stopped before GMUX physical power can become uncertain.
+
+On unplug, `drm_dev_unplug()` synchronizes DRM entry points and unregisters the device while existing file references may remain. AMDGPU hardware finalization flushes delayed initialization work, sets shutdown, disables interrupts, shuts down KMS, and finalizes IP. The fence finalizer detects the unplugged DRM device and force-completes ring fences with `-ENODEV`, avoiding the normal hardware wait. Subsequent per-file cleanup still runs to release software references; common SI MMIO calls are suppressed by the no-access guard. This is evidence for access exclusion and bounded fence release in the reviewed path, not proof that every VRAM/TTM/BO/DMA-BUF or device-removal lifetime is correct after an uncertain rail transition.
+
+**Disposition:** narrow the forced-remove concern from “unreviewed MMIO and fence teardown” to “reviewed common/SI accessor quarantine and unplugged fence completion, but concurrency and full retained-resource semantics remain unqualified.” The static test does not close the overall failed-resume blocker. Do not activate runtime PM or perform a physical power transition until remaining direct-access/workqueue paths, PCI/device lifetime, callback execution or a sound exclusion invariant, and PM-core error bookkeeping are closed.

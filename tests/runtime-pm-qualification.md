@@ -19,11 +19,21 @@ The current patch series is an experimental, default-disabled kernel implementat
 | Remove, unbind, and system sleep | Resume-before-remove and suspended callback guards | Source review/compile only; physical cycles and injected teardown failures remain required |
 | DRM open/close versus ordinary runtime suspend | Patch 0018 keeps a runtime-PM usage reference for each successful GMUX-mode DRM file from open initialization through DRM core release and AMDGPU postclose; suspend also checks the file list under its mutex | Static production-source regression plus helper KUnit coverage; callback and usage-count behavior are not executed. Forced remove, system sleep, and device-loss teardown remain unresolved |
 | DRM internal clients | Patch 0019 also refuses runtime suspend while `filelist_internal` is nonempty, covering the DRM fbdev/client lifetime that bypasses AMDGPU's userspace open callback | Static source regression under `filelist_mutex`; no execution of fbdev client operations. If AMDGPU advertises connectors, its fbdev internal client may remain for the registered device lifetime and therefore prevent runtime suspend entirely; confirm the live list and connector topology before interpreting eligibility logs |
-| System sleep with GMUX mode enabled | Patch 0018 tracks open/in-progress GMUX client lifetimes in `adev->gmux_runtime_users` and vetoes AMDGPU `prepare` while nonzero | Static source regression only; actual system-sleep PM-core ordering and veto behavior require physical qualification |
+| System sleep with GMUX mode enabled | Patches 0018/0020 track open/in-progress GMUX client lifetimes and check them in `prepare`, `suspend`, `freeze`, and `poweroff` callbacks | Static callback-wiring regression only; actual system-sleep PM-core ordering, late-open exclusion, and veto behavior require kernel integration and physical qualification |
 | Failed-resume DRM teardown outside ordinary runtime PM | With the held open reference, ordinary runtime suspend cannot cause resume failure while a file-owned context exists. The postclose path still performs VM/fence/PRT cleanup if an invariant is bypassed by forced removal, system sleep, or hardware fault | Unresolved safety blocker for those exceptional paths; no deferred cleanup/device-loss contract exists. Do not claim failed-resume teardown generally solved |
 | GMUX D3hot rollback failure | Patch 0017 source regression requires the callback to return the original PCI transition error with no-hardware-access quarantine retained | Static production-source regression only; callback execution and runtime PM state bookkeeping remain untested |
 
 The GRUB generator regression suite covers argument newline/CR rejection, valid UUID path-traversal rejection, conflicting runtime PM flags, fixed boot overrides, and preservation of ordinary additive kernel arguments. The ACPI script regression suite checks missing inputs, malformed tables, PEG0 matching, and `_PR3` nameseg detection. These are tooling checks, not driver tests.
+
+## Independent Radeon display sleep/wake issue (not runtime PM)
+
+| Evidence/check | Coverage | Result / limit |
+| --- | --- | --- |
+| `test-amd-dc-status-mapping.sh` against the pinned cumulative 6.18.67 source | DC enum 28/name; DP link-settings failure path; connector `mode_valid` to temporary stream validation; active stream connector-to-CRTC selection | PASS as source regression. Establishes that eDP can be validated without a CRTC; does not identify the physical failing stream or reproduce wake behavior |
+| Owner DRM snapshot after Xorg restart | Intel eDP-1 scanout and Radeon HDMI-A-3 scanout simultaneously; Radeon eDP-2 connected but unassigned | Owner-confirmed recovered steady-state PASS. It is not the failed atomic candidate snapshot |
+| Owner display sleep/wake | Desktop freezes after wake; pointer and VTs remain responsive; restarting Xorg recovers | Owner-confirmed FAIL. The exact triggering commit/path remains unknown |
+
+This issue occurred on revision 2 without experimental GMUX runtime-PM arguments. The same `dc_state_add_stream` warning can arise from connector `mode_valid` probing: the connected, unassigned Radeon eDP-2 is therefore a plausible candidate even though it has no active CRTC in the later recovered state. Do not disable it globally; Radeon-routed recovery needs it. Keep this investigation separate from runtime-PM qualification and see `docs/display-wake-failure.md`.
 
 ## Physical qualification gates (not performed)
 

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+tree=${1:-$root/build/kunit-source}
+status=$tree/drivers/gpu/drm/amd/display/dc/inc/core_status.h
+debug=$tree/drivers/gpu/drm/amd/display/dc/core/dc_debug.c
+resource=$tree/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
+state=$tree/drivers/gpu/drm/amd/display/dc/core/dc_state.c
+dm=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+signals=$tree/drivers/gpu/drm/amd/display/include/signal_types.h
+for file in "$status" "$debug" "$resource" "$state" "$dm" "$signals"; do
+	[[ -s $file ]] || { echo "required pinned AMD DC source missing: $file" >&2; exit 2; }
+done
+
+python3 - "$status" "$debug" "$resource" "$state" "$dm" "$signals" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+status, debug, resource, state, dm, signals = (Path(path).read_text() for path in sys.argv[1:])
+assert re.search(r"\bDC_FAIL_DP_LINK_BANDWIDTH\s*=\s*28\s*,", status)
+assert re.search(
+    r"case\s+DC_FAIL_DP_LINK_BANDWIDTH\s*:\s*return\s+\"Insufficient DP link bandwidth\"\s*;",
+    debug,
+    re.S,
+)
+
+start = resource.index("enum dc_status resource_map_pool_resources(")
+end = resource.index("\nenum dc_status ", start + 1)
+mapping = resource[start:end]
+assert "dc_is_dp_signal(stream->signal)" in mapping
+assert "dc_is_virtual_signal(stream->signal)" in mapping
+assert "!dc->link_srv->dp_decide_link_settings(stream," in mapping
+assert "return DC_FAIL_DP_LINK_BANDWIDTH;" in mapping
+
+start = state.index("enum dc_status dc_state_add_stream(")
+end = state.index("\nenum dc_status dc_state_remove_stream(", start)
+add = state[start:end]
+assert "dc_stream_retain(stream);" in add
+assert "resource_add_otg_master_for_stream_output" in add
+assert "Adding stream %p to context failed with err %d!" in add
+
+assert re.search(r"static inline bool dc_is_dp_signal\(enum signal_type signal\).*?signal == SIGNAL_TYPE_EDP",
+                 signals, re.S)
+
+def body(source, signature):
+    start = source.index(signature)
+    opening = source.index("{", start)
+    depth = 0
+    for pos in range(opening, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[opening:pos + 1]
+    raise AssertionError(f"unterminated function: {signature}")
+
+mode_valid = body(dm, "enum drm_mode_status amdgpu_dm_connector_mode_valid(")
+assert "create_validate_stream_for_sink(" in mode_valid
+validate = body(dm, "create_validate_stream_for_sink(")
+assert "dm_validate_stream_and_context(adev->dm.dc, stream)" in validate
+validate_context = body(dm, "static enum dc_status dm_validate_stream_and_context(")
+assert "dc_state_add_stream(dc, dc_state, stream)" in validate_context
+
+match_connector = body(dm, "struct drm_connector *\namdgpu_dm_find_first_crtc_matching_connector(")
+assert "crtc_from_state = new_con_state->crtc;" in match_connector
+assert "if (crtc_from_state == crtc)" in match_connector
+
+print("PASS: status 28 source mapping and paths show eDP mode probing can add a temporary DC stream without a CRTC; active atomic stream selection matches connector CRTC state")
+PY

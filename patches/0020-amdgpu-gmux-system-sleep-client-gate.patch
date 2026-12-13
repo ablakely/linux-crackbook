@@ -1,0 +1,83 @@
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2622,24 +2622,34 @@
+ 	adev->mp1_state = PP_MP1_STATE_NONE;
+ }
+ 
++static int amdgpu_gmux_check_system_sleep_users(struct device *dev)
++{
++	struct drm_device *drm_dev = dev_get_drvdata(dev);
++	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++
++	if (adev->pm.rpm_mode != AMDGPU_RUNPM_GMUX)
++		return 0;
++
++	if (!atomic_read(&adev->gmux_runtime_users))
++		return 0;
++
++	dev_dbg(dev, "GMUX system sleep refused while runtime-PM users remain\n");
++	return -EBUSY;
++}
++
+ static int amdgpu_pmops_prepare(struct device *dev)
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 	int ret;
+ 
+-	/* System sleep can ignore runtime-PM usage refs. Do not suspend GMUX
+-	 * while open DRM/operation references can still need powered cleanup.
++	/* System sleep can ignore runtime-PM usage refs. Recheck again at the
++	 * actual suspend/freeze/poweroff callback in case a client opened after
++	 * prepare completed.
+ 	 */
+-	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
+-		ret = apple_gmux_runtime_pm_busy_gate(
+-			atomic_read(&adev->gmux_runtime_users) > 0);
+-		if (ret) {
+-			dev_dbg(dev,
+-				"GMUX system sleep refused while runtime-PM users remain\n");
+-			return ret;
+-		}
+-	}
++	ret = amdgpu_gmux_check_system_sleep_users(dev);
++	if (ret)
++		return ret;
+ 
+ 	/* device maybe not resumed here, return immediately in this case */
+ 	if (adev->in_s4 && adev->in_suspend)
+@@ -2677,6 +2687,11 @@
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++	int ret;
++
++	ret = amdgpu_gmux_check_system_sleep_users(dev);
++	if (ret)
++		return ret;
+ 
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+ 	    pm_runtime_suspended(dev))
+@@ -2764,6 +2779,10 @@
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
+ 	int r;
+ 
++	r = amdgpu_gmux_check_system_sleep_users(dev);
++	if (r)
++		return r;
++
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+ 	    pm_runtime_suspended(dev))
+ 		return 0;
+@@ -2800,6 +2819,11 @@
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++	int ret;
++
++	ret = amdgpu_gmux_check_system_sleep_users(dev);
++	if (ret)
++		return ret;
+ 
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
+ 	    pm_runtime_suspended(dev))

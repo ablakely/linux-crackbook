@@ -1,0 +1,80 @@
+# CrackBook AMD external display wake failure
+
+This is an independent display investigation. It does not change the known-good revision-2 hybrid kernel or the experimental runtime-PM work.
+
+## Owner-reported physical result
+
+- **Steady state: PASS.** On `6.18.67-2-crackbook`, the Intel GPU drives the internal 2880x1800 Retina panel while a Dell 1920x1080/60 Hz HDMI monitor connected to the Radeon works through the owner's Reverse PRIME setup.
+- **Display sleep/wake: FAIL.** After display sleep and wake, the desktop froze while the pointer remained movable. VT switching still worked. Restarting Xorg restored the desktop without rebooting.
+- At 04:22:41 on 2026-12-13, AMDGPU repeatedly printed `Adding stream ... to context failed with err 28!`.
+- After restarting Xorg and manually restoring HDMI, a later DRM snapshot showed Intel `card0` pipe A scanning out the Retina panel at 2880x1800 / 337750 kHz, and Radeon `card1` CRTC 0 scanning out HDMI-A-3 at 1920x1080/60 / 148500 kHz. Radeon eDP-2 reported connected but had no CRTC; the other Radeon CRTCs were disabled. Radeon runtime status was `active`. This snapshot confirms simultaneous display ownership in the recovered steady state; it does not reveal the atomic candidate that failed before Xorg restart.
+- DPMS is currently temporarily disabled by the owner as a workaround. This is not a driver fix or a new qualification result.
+- The supplied `pci-evidence.log` identifies kernel `6.18.67-2-crackbook` and records the boot command line. It has `apple_gmux.force_igd=1` and the qualified graphics parameters, and contains neither `amdgpu.gmux_runpm=1` nor `amdgpu.runpm=1`. This establishes that the captured boot was not opted into this project's GMUX runtime-PM mode; the owner also reports that runtime PM was not active at the failure.
+- No system suspend, GPU reset, or kernel panic was evident in the owner's filtered logs. This is limited to the supplied observation and logs.
+
+## Exact-source status decoding
+
+The selected kernel source is the pinned Linux 6.18.67 archive recorded in `docs/source-manifest.sha256`; the Arch package base is pinned in `PKGBUILD` and `docs/upstream-references.md`.
+
+In that source, `drivers/gpu/drm/amd/display/dc/inc/core_status.h` assigns `DC_FAIL_DP_LINK_BANDWIDTH = 28`. `dc_status_to_str()` in `dc/core/dc_debug.c` renders it as “Insufficient DP link bandwidth.” It is an AMD Display Core enum, **not errno 28 (`ENOSPC`)**.
+
+The warning originates in `dc_state_add_stream()`: it retains the stream, increments `stream_count`, then asks `resource_add_otg_master_for_stream_output()` to allocate the stream's display resources. That reaches `resource_map_pool_resources()`. When the stream is DP or virtual and `dp_decide_link_settings()` cannot choose settings, the function returns `DC_FAIL_DP_LINK_BANDWIDTH`; `dc_state_add_stream()` emits the pointer and numeric status. Thus this warning reports a failed candidate atomic display-state construction/link feasibility check. It does not by itself prove a physical link-training failure.
+
+On this source path a normal HDMI/TMDS stream does not enter the DP-link-settings conditional. Therefore the Dell HDMI stream alone is not enough to explain status 28. A DP/eDP or virtual stream in the candidate atomic state is implicated. Whether the Radeon eDP connector is present, connected, or incorrectly included in the wake transition is **not established** by the supplied PCI log or pointer-only warning.
+
+AMDGPU maps PCI `1002:6821` to `CHIP_VERDE`; the Display Core source maps Southern Islands Verde family IDs to DCE 6.x (revision-dependent), not a modern DCE 10/11 engine. The DP link settings decision is nevertheless in the shared resource-allocation path. HDMI operating at steady state and a DP candidate stream failing state validation can coexist.
+
+## Initial hypotheses to discriminate
+
+1. A wake-time DRM atomic state includes an inactive Radeon eDP/DP connector or a stale stream, and link settings fail because its route is on Intel or its sink/link state is unavailable.
+2. The active external monitor uses HDMI, but a separate DP/eDP stream is re-added during the display wake transaction.
+3. Reverse PRIME's Xorg provider/output configuration issues a multi-CRTC atomic update whose candidate state differs from steady-state scanout.
+4. An independent AMDGPU DCE/DPMS wake defect causes failed atomic checks or leaves Xorg's commit state inconsistent. A single `dc_state_add_stream` warning does not establish that it caused the desktop freeze.
+
+The warning includes only a stream pointer and status. Current logs do not identify connector, signal type, sink, requested mode, or chosen DP link settings.
+
+### Connected Radeon eDP with no assigned CRTC
+
+The pinned AMDGPU DM source shows two routes to this same warning:
+
+1. A real atomic modeset can add a stream from `dm_update_crtc_state()` for a CRTC's newly attached connector. `amdgpu_dm_find_first_crtc_matching_connector()` selects connectors whose **new atomic connector state** points at that CRTC. A connector merely marked connected with `crtc == NULL` is not selected as that CRTC's scanout stream in this path.
+2. Independently, `amdgpu_dm_connector_mode_valid()` validates modes while enumerating/probing a connector, even when it has no CRTC. It calls `create_validate_stream_for_sink()` then `dm_validate_stream_and_context()`, which constructs a temporary DC state and calls `dc_state_add_stream()`. Therefore Radeon eDP-2 being connected but inactive does **not** rule it out: mode probing for its EDID modes can reach the exact warning without assigning eDP to a display pipe.
+
+`dc_is_dp_signal()` explicitly includes `SIGNAL_TYPE_EDP`. This makes Radeon eDP-2 a plausible source for status 28 if its stream's EDID/mode/link capabilities cannot yield link settings. That remains a hypothesis: the supplied warning has no connector attribution, and the later post-restart snapshot cannot identify which path ran at 04:22:41. A DPMS wake may also trigger connector mode validation, atomic state restoration, or both. Reverse PRIME/HDMI restoration could trigger the timing and expose the eDP probe failure without the HDMI TMDS stream itself being bandwidth-infeasible.
+
+The exact source review therefore does not support globally disabling Radeon eDP. That connector is needed in Radeon-routed recovery configurations. Any future fix should first identify the stream and distinguish mode-probe warnings from failed atomic commits. Useful instrumentation would include the connector name, `stream->signal`, sink/link identity and mode when reporting a failed DC state add; it must avoid extra powered-off AUX/MMIO access if runtime PM is ever active.
+
+The owner's current dual-monitor DRM snapshot is consistent with HDMI active and eDP unassigned after recovery. It is not sufficient to conclude the eDP connector is erroneously part of the **active atomic display state**. The source does show that it can still be independently included in **connector mode validation**.
+
+## Source review and upstream leads
+
+Reviewed call sites in the pinned tree:
+
+- `dc_state_add_stream()` in `dc/core/dc_state.c`.
+- `resource_map_pool_resources()` and `dp_decide_link_settings()` in `dc/core/dc_resource.c`.
+- AMDGPU DM atomic validation and stream construction in `amdgpu_dm/amdgpu_dm.c`.
+- DCE resource implementations and `dc_status_to_str()`.
+
+The relevant upstream review search found generic AMDGPU Display Core work, but no verified fix matching this MacBookPro11,5/Verde/Reverse PRIME wake symptom. A separate reported Tonga HDMI wake regression has similar user-visible behavior, but different ASIC, kernel, and reported EDID/atomic symptoms; it is an analogy, not evidence of a common cause or applicable fix. Any patch candidate must be traced to an immutable upstream commit and tested against this exact 6.18.67 source before inclusion.
+
+## Next useful evidence
+
+On the known-good revision-2 setup only, capture the following immediately before and after a controlled display sleep/wake reproduction:
+
+```sh
+cat /proc/cmdline
+cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
+cat /sys/bus/pci/devices/0000:01:00.0/power/control
+cat /sys/kernel/debug/vgaswitcheroo/switch
+grep -H . /sys/class/drm/card*-*/status /sys/class/drm/card*-*/enabled 2>/dev/null
+xrandr --listproviders
+xrandr --query
+journalctl -k -b --since '5 minutes ago'
+journalctl -b --since '5 minutes ago' | grep -E 'Xorg|i3|amdgpu|DRM|DPMS|sleep|wake'
+```
+
+Also record connector names, provider IDs, `xrandr --verbose` output, whether HDMI audio is active, the monitor's selected input/power state, exact sleep and wake timestamps, and whether the internal panel alone can reproduce the error. Save the complete `journalctl -k` interval, Xorg log, and the `xrandr --verbose` output before attempting Xorg restart. If DRM debug state is already enabled, include connector mode lists and CRTC/connector assignments. This procedure is read-only with respect to kernel/device controls; it does not toggle PCI power or GMUX. Avoid adding another `drm.debug` boot override until preserving enough log buffer and reviewing its noise/overhead.
+
+## Status
+
+Steady-state dual-monitor output is owner-confirmed PASS. Display sleep/wake is owner-confirmed FAIL. No fix has been implemented or qualified. Keep revision 2 as the existing hybrid baseline; do not treat this evidence as runtime-PM qualification.

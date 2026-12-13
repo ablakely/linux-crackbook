@@ -56,8 +56,7 @@ assert "mutex_unlock(&drm_dev->filelist_mutex)" in suspend
 prepare_start = drv.index("static int amdgpu_pmops_prepare(")
 prepare_end = drv.index("static void amdgpu_pmops_complete(", prepare_start)
 prepare = drv[prepare_start:prepare_end]
-assert "atomic_read(&adev->gmux_runtime_users) > 0" in prepare
-assert "apple_gmux_runtime_pm_busy_gate(" in prepare
+assert "amdgpu_gmux_check_system_sleep_users(dev)" in prepare
 assert "return ret;" in prepare
 
 release_start = drv.index("static int amdgpu_drm_release(")

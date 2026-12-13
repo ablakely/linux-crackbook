@@ -46,11 +46,13 @@ grep -Fq 'fpriv->gmux_runtime_ref = true;' \
 	"$root/patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch"
 grep -Fq 'filelist_internal' \
 	"$root/patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch"
+grep -Fq 'amdgpu_gmux_check_system_sleep_users' \
+	"$root/patches/0020-amdgpu-gmux-system-sleep-client-gate.patch"
 grep -Fq 'apple_gmux_register_access_allowed' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
 grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
-grep -Fq 'pkgrel=8' "$pkg"
+grep -Fq 'pkgrel=9' "$pkg"
 grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
@@ -59,5 +61,10 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	"$root/tests/test-gmux-suspend-rollback-error.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-open-file-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-internal-client-gate.sh" "$root/build/patch-validation"
+	"$root/tests/test-gmux-system-sleep-gate.sh" "$root/build/patch-validation"
+	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
+fi
+if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
+	"$root/tests/test-amd-dc-status-mapping.sh" "$root/build/kunit-source"
 fi
 echo 'Static guards, default-disabled parameter, VGA export, and package naming verified.'

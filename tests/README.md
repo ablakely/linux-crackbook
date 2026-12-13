@@ -11,6 +11,8 @@ tests/test-switcheroo-gmux-domain.sh
 tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
+tests/test-gmux-system-sleep-gate.sh
+tests/test-amd-dc-status-mapping.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
@@ -40,5 +42,9 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 `test-gmux-open-file-gate.sh` inspects the actual patched AMDGPU open, runtime-suspend, system-sleep prepare, release, and postclose functions. It requires the PM reference before delayed IB-test work, transfer into each successful per-file context, retention through DRM/AMDGPU cleanup, a file-list suspend guard, and a system-sleep veto while PM users remain. It does not execute callbacks, validate PM-core usage accounting, or cover forced removal/device-loss behavior.
 
 `test-gmux-internal-client-gate.sh` checks the production runtime-suspend callback reads both DRM user and internal-client lists while holding `filelist_mutex`. This is a static source regression; it does not execute fbdev client operations or prove that an internal client has no outstanding GPU work.
+
+`test-gmux-system-sleep-gate.sh` checks active GMUX client lifetimes are revalidated in the PM `prepare`, `suspend`, `freeze`, and `poweroff` callbacks. This is a static callback-wiring check; it does not execute system-sleep transitions or validate PM-core locking.
+
+`test-amd-dc-status-mapping.sh` checks the pinned AMD Display Core enum value, human-readable status string, DP/virtual-only link-settings failure branch, `dc_state_add_stream()` warning path, and source wiring from connector mode probing through temporary DC stream validation. It also checks active stream selection by atomic connector CRTC state. It guards source interpretation for the owner-reported display-wake log; it does not identify the physical stream, reproduce DPMS behavior, or validate a fix.
 
 `test-patch-series-audit.sh` covers ordered patch application, already-present upstream changes, and conflicting drift. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. The companion scripts never fetch moving refs or modify the supplied packaging checkout. They do not replace signature verification, full Arch PKGBUILD review, candidate compilation, or package qualification.
