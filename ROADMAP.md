@@ -146,3 +146,11 @@ Pkgrel-19 source work (2026-12-13): patch 0030 fixes the pending idle-work lifet
 Pkgrel-20 source work (2026-12-13): patch 0031 applies after patch 0030 and drains AMDGPU DM's VMIN/VRR work before teardown. Production-source regression, cumulative patch application, and focused `amdgpu_dm.o` compilation pass; overwritten source/object/command/config files were restored byte-for-byte. Highest observed temperature sample during focused work was 65°C; 76 GiB remained free. No full pkgrel-20 build/package was performed. Static ordering and focused compilation do not execute teardown concurrency or serialize active DC callbacks against power loss; runtime PM remains unqualified.
 
 Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifetime fix to suspend: drain queued updates after DM state, IRQ, and HPD work quiesce and before DC enters D3. The 32-patch series, strict checkpatch, source manifest, shell syntax, `makepkg --printsrcinfo`, static suite, suspend-order regression, and applicable tooling tests pass. Focused `amdgpu_dm.o` compilation passed; the retained pkgrel-6 source, header, object, and command file were restored and hashes verified. One observed CPU package sample was 55°C; 76 GiB remained free. No full pkgrel-21 build/package or physical PM qualification was performed. The remaining in-flight DC callback and producer-barrier audit stays open.
+
+# pkgrel 22 DM IRQ lifetime work (2026-12-13)
+
+- [x] Backport the reviewed upstream DM IRQ handler/work lifetime correction as patch 0033, retaining the project’s already explicit init-unwind and normal teardown call sites.
+- [x] Add a production-source ordering regression, update package/source/fingerprint manifests, and validate the 33-patch series.
+- [x] Focused compile of `amdgpu_dm_irq.o` passed; original pkgrel-6 source/object/command/config artifacts were restored and checksummed.
+- [ ] Full candidate build/package remains deferred until outstanding failed-resume cleanup, PM callback, and DC transition barriers are resolved. No IRQ callback race or physical transition has been qualified.
+- [ ] Continue the failed-resume DRM teardown and practical runtime-PM lifecycle audits; runtime PM remains default-disabled.
