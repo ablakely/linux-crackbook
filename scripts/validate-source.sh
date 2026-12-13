@@ -37,6 +37,7 @@ series=(
   patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
   patches/0030-amdgpu-dm-flush-pending-idle-work.patch
   patches/0031-amdgpu-dm-drain-vrr-offload-work.patch
+  patches/0032-amdgpu-dm-flush-vrr-before-d3.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (
