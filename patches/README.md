@@ -32,3 +32,5 @@ Arch's three downstream patches are retrieved unchanged from packaging commit `9
 25. `0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch` guards the top-level IH handler and deferred IH workers, then synchronizes/cancels them before IP teardown removes callbacks. It does not prove all DM/IP teardown callbacks hardware-safe.
 
 26. `0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch` skips IP clock/power-ungate callbacks on the GMUX no-access teardown path and drains IRQ/IH first. It closes only that ordering gap; other teardown callbacks and concurrent work still require review.
+
+27. `0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch` stops per-IP interrupt-disable callbacks when GMUX access is quarantined; it does not cover other hardware-facing teardown callbacks.
