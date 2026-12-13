@@ -9,16 +9,17 @@ resource=$tree/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
 state=$tree/drivers/gpu/drm/amd/display/dc/core/dc_state.c
 dm=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 signals=$tree/drivers/gpu/drm/amd/display/include/signal_types.h
-for file in "$status" "$debug" "$resource" "$state" "$dm" "$signals"; do
+link_caps=$tree/drivers/gpu/drm/amd/display/dc/link/protocols/link_dp_capability.c
+for file in "$status" "$debug" "$resource" "$state" "$dm" "$signals" "$link_caps"; do
 	[[ -s $file ]] || { echo "required pinned AMD DC source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$status" "$debug" "$resource" "$state" "$dm" "$signals" <<'PY'
+python3 - "$status" "$debug" "$resource" "$state" "$dm" "$signals" "$link_caps" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-status, debug, resource, state, dm, signals = (Path(path).read_text() for path in sys.argv[1:])
+status, debug, resource, state, dm, signals, link_caps = (Path(path).read_text() for path in sys.argv[1:])
 assert re.search(r"\bDC_FAIL_DP_LINK_BANDWIDTH\s*=\s*28\s*,", status)
 assert re.search(
     r"case\s+DC_FAIL_DP_LINK_BANDWIDTH\s*:\s*return\s+\"Insufficient DP link bandwidth\"\s*;",
@@ -59,6 +60,13 @@ def body(source, signature):
 
 dp_signal = body(signals, "static inline bool dc_is_dp_signal(")
 assert "SIGNAL_TYPE_HDMI_TYPE_A" not in dp_signal
+decide = body(link_caps, "bool link_decide_link_settings(")
+assert "dc_is_dp_signal(stream->signal)" in decide
+assert "link->connector_signal == SIGNAL_TYPE_EDP" in decide
+assert "link_setting->lane_count != LANE_COUNT_UNKNOWN" in decide
+edp_decide = body(link_caps, "bool edp_decide_link_settings(")
+assert "link->verified_link_cap" in edp_decide
+assert "link->dpcd_caps.edp_supported_link_rates[0]" in edp_decide
 
 mode_valid = body(dm, "enum drm_mode_status amdgpu_dm_connector_mode_valid(")
 assert "create_validate_stream_for_sink(" in mode_valid
