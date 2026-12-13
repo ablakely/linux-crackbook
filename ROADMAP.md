@@ -91,6 +91,6 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 - FaceTime HD camera integration research and driver qualification. The Nov 2026 in-tree submission is unmerged and the existing driver maintainer objected to its submission/firmware completeness; monitor accepted upstream work and keep extracted Apple firmware out of this repository. See `docs/upstream-references.md`.
 - Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. The current standard-interface audit is in `docs/kernel-capability-interfaces.md`; a stable eligibility/state ABI remains open. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
 - Qualify external display hotplug and system suspend/resume with both GPUs available.
-- Investigate SMC battery charge-limit capability after stable power-management qualification.
+- Investigate SMC battery charge-limit capability after stable power-management qualification. Current Linux lacks BCLM support; the upstream proposal has not qualified MacBookPro11,5. Owner read-only key evidence is outstanding; never write undocumented SMC keys. See `docs/battery-charge-limit.md`.
 
 Runtime PM remains outside the completed Phase 1 baseline and unqualified on hardware.
