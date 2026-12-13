@@ -1,0 +1,101 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH] amdgpu: serialize GMUX close with device removal
+
+Keep the DRM unplug critical section around GMUX release so device removal
+cannot tear down KMS/IP state during postclose. Releases that start after
+unplug wait until KMS and PCI teardown finishes. They then perform normal
+object cleanup with hardware access marked unavailable. The DRM file
+reference keeps late software state alive until release completes.
+
+Do not treat a GMUX acknowledgment as proof of physical GPU readiness.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -43,6 +43,7 @@
+ #include "amdgpu_ctx.h"
+ 
+ #include <linux/atomic.h>
++#include <linux/completion.h>
+ #include <linux/wait.h>
+ #include <linux/list.h>
+ #include <linux/kref.h>
+@@ -990,6 +991,8 @@
+ 	bool				gmux_hw_ready;
+ 	bool				gmux_resume_access;
+ 	atomic_t			gmux_runtime_users;
++	/* Complete after remove has stopped hardware and PCI access. */
++	struct completion	gmux_remove_done;
+ 	bool				have_disp_power_ref;
+ 	bool                            have_atomics_support;
+ 
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -4522,6 +4522,7 @@
+ 	int tmp;
+ 
+ 	atomic_set(&adev->gmux_runtime_users, 0);
++	init_completion(&adev->gmux_remove_done);
+ 	adev->shutdown = false;
+ 	adev->flags = flags;
+ 
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2592,6 +2592,13 @@
+ 		dev_err(adev->dev,
+ 			"skipping PCI config/transaction access during remove because GMUX readiness is unknown\n");
+ 	}
++
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		/* Late DRM close cleanup may run only after hardware teardown. */
++		WRITE_ONCE(adev->gmux_hw_ready, false);
++		WRITE_ONCE(adev->no_hw_access, true);
++		complete_all(&adev->gmux_remove_done);
++	}
+ }
+ 
+ static void
+@@ -3333,16 +3340,35 @@
+ 	struct drm_file *file_priv = filp->private_data;
+ 	struct amdgpu_fpriv *fpriv = file_priv->driver_priv;
+ 	struct drm_device *dev = file_priv->minor->dev;
+-	int idx;
++	struct amdgpu_device *adev = drm_to_adev(dev);
++	bool gmux = adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX;
++	bool entered = false;
++	int idx, r;
++
++	if (gmux) {
++		entered = drm_dev_enter(dev, &idx);
++		if (!entered)
++			wait_for_completion(&adev->gmux_remove_done);
++	} else if (fpriv) {
++		entered = drm_dev_enter(dev, &idx);
++	}
+ 
+-	/* GMUX mode's per-file runtime-PM reference is held until postclose. */
+-	if (fpriv && drm_dev_enter(dev, &idx)) {
++	/* GMUX mode holds the unplug guard through AMDGPU postclose in drm_release. */
++	if (fpriv && (entered || gmux)) {
+ 		fpriv->evf_mgr.fd_closing = true;
+ 		amdgpu_eviction_fence_destroy(&fpriv->evf_mgr);
+ 		amdgpu_userq_mgr_fini(&fpriv->userq_mgr);
+-		drm_dev_exit(idx);
+ 	}
+ 
++	if (gmux) {
++		r = drm_release(inode, filp);
++		if (entered)
++			drm_dev_exit(idx);
++		return r;
++	}
++
++	if (entered)
++		drm_dev_exit(idx);
+ 	return drm_release(inode, filp);
+ }
+ 
+
