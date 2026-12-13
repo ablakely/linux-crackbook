@@ -28,3 +28,5 @@ e21bafae509183c9c64d80f868a2b8c036aff9c39c5e51992448fe194c1b5c84  patches/0020-a
 5b1f4c30ac40a78f3cda07c71262bc445e59331ad4209475749f16ebaa66d1ba  patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch
 52678257e0da1018bcf9c9a6c2b41e151a74fd4d4a153d3be60caac609229138  patches/0023-amdgpu-skip-kms-shutdown-on-device-loss.patch
 6d58b663c73d3001563fd16d92fa8d4895c39851c2188884e2f4a2d092d74bc0  patches/0024-amdgpu-gmux-release-remove-serialization.patch
+c6e873c7474674f3920fb8fffcc51e1d46d239f18d5b3bd2d126a1c6888538b6  patches/0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch
+c0eec29b7ef4e020005075b0e636d555ca4fd41bd6b7ca9e5c71181a41b29fc4  patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
