@@ -18,6 +18,7 @@ tests/test-amd-dc-status-mapping.sh
 tests/test-gmux-suspend-static-blockers.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
+tests/test-detached-signature.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
 ```
 
@@ -61,7 +62,7 @@ The same test verifies patch 0025 guards each top-level/deferred IH consumer and
 
 `test-gmux-suspend-static-blockers.sh` checks the pinned config/source path from AMDGPU probe through the configured fbdev DRM client's persistent internal-list membership, plus the current connector-connected and AMDGPU runtime-PM policy gates. It records a source-derived expectation that this configuration will remain runtime-busy; it does not execute the callbacks or confirm actual CrackBook runtime behavior.
 
-`test-patch-series-audit.sh` covers ordered patch application, already-present upstream changes, and conflicting drift. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. The companion scripts never fetch moving refs or modify the supplied packaging checkout. They do not replace signature verification, full Arch PKGBUILD review, candidate compilation, or package qualification.
+`test-patch-series-audit.sh` covers ordered application, already-present changes, and conflicts. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. `test-detached-signature.sh` checks verifier status parsing with a mocked `gpgv` protocol fixture; it does not perform cryptographic verification. At use time the production helper invokes real `gpgv` on private snapshots of the supplied files. The signer and keyring digest still require independent trust establishment. These tests do not fetch source, evaluate dynamic PKGBUILD shell logic, sign packages, or test a live repository transaction.
 
 `test-promotion-record.sh` verifies candidate metadata, rejects stable promotion without a distinct recovery artifact, and detects changed package bytes and path traversal. It exercises local record validation only; it does not sign repository metadata, prove qualification claims, or test pacman promotion.
 
