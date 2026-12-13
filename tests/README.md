@@ -16,7 +16,8 @@ tests/test-gmux-internal-client-gate.sh
 tests/test-gmux-system-sleep-gate.sh
 tests/test-amd-dc-status-mapping.sh
 tests/test-gmux-suspend-static-blockers.sh
-tests/test-gmux-vrr-work-drain.sh
+bash tests/test-gmux-vrr-work-drain.sh
+bash tests/test-gmux-vrr-suspend-drain.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
 tests/test-detached-signature.sh
@@ -75,3 +76,5 @@ test-gmux-dm-work-guard.sh statically checks that queued Display Core idle/vblan
 `test-gmux-idle-work-drain.sh` checks vblank-producer shutdown, idle worker disable/flush order, `READ_ONCE`/`WRITE_ONCE` state access, and that the work container is freed only after flush. It is static ordering coverage, not concurrent callback execution.
 
 `test-gmux-vrr-work-drain.sh` checks that VMIN/VRR work uses a per-device queue, retains/releases its stream safely, and drains after IRQ producer removal but before DRM/DC/lock teardown on both normal remove and initialization failure. It is production-source ordering coverage; it does not execute concurrent callbacks or serialize an active worker against a runtime power transition.
+
+`test-gmux-vrr-suspend-drain.sh` checks that AMDGPU DM drains queued VMIN/VRR work after state caching/IRQ and HPD work quiesce but before Display Core enters D3. It checks production source ordering only; it does not execute runtime suspend, prove producers cannot race the drain, or establish a universal DC transition barrier.
