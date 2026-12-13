@@ -9,6 +9,7 @@ device=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 fence=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_fence.c
 si=$tree/drivers/gpu/drm/amd/amdgpu/si.c
 macros=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+amdgpu_header=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 drm_drv=$tree/drivers/gpu/drm/drm_drv.c
 drm_file=$tree/drivers/gpu/drm/drm_file.c
 vm=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
@@ -18,16 +19,20 @@ dm=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 dm_irq=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
 dc=$tree/drivers/gpu/drm/amd/display/dc/core/dc.c
 mode_config=$tree/drivers/gpu/drm/drm_mode_config.c
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config"; do
+csa=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_csa.c
+seq64=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_seq64.c
+vce=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
+uvd=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config = \
+drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd = \
     (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
@@ -39,6 +44,10 @@ assert remove.index("adev->no_hw_access = true;", lost - 250) < remove.index("dr
 assert remove.index("drm_dev_unplug(dev);") < remove.index("amdgpu_driver_unload_kms(dev);")
 assert "if (!gmux_access_lost)" in remove
 assert "skipping PCI config/transaction access during remove" in remove
+assert remove.index("amdgpu_driver_unload_kms(dev);") < remove.index("pci_disable_device(pdev);")
+assert remove.index("pci_disable_device(pdev);") < remove.index("complete_all(&adev->gmux_remove_done);")
+assert remove.index("WRITE_ONCE(adev->no_hw_access, true);") < remove.index("complete_all(&adev->gmux_remove_done);")
+assert remove.index("complete_all(&adev->gmux_remove_done);") < remove.rindex("}")
 
 unload_start = kms.index("void amdgpu_driver_unload_kms(")
 unload_end = kms.index("void amdgpu_register_gpu_instance", unload_start)
@@ -109,10 +118,15 @@ assert not any(token in prt_set for token in ("readl(", "writel(", "readl_relaxe
 release_start = drv.index("static int amdgpu_drm_release(")
 release_end = drv.index("static const struct file_operations amdgpu_driver_kms_fops", release_start)
 release = drv[release_start:release_end]
-assert "drm_dev_enter(dev, &idx)" in release
-assert "drm_dev_exit(idx);" in release
-assert "return drm_release(inode, filp);" in release
-assert release.index("drm_dev_exit(idx);") < release.index("return drm_release(inode, filp);")
+assert "wait_for_completion(&adev->gmux_remove_done);" in release
+assert "entered = drm_dev_enter(dev, &idx);" in release
+assert release.index("r = drm_release(inode, filp);") < release.index("drm_dev_exit(idx);", release.index("r = drm_release(inode, filp);"))
+assert release.index("drm_dev_enter(dev, &idx)") < release.index("wait_for_completion(&adev->gmux_remove_done);")
+assert "if (fpriv && (entered || gmux))" in release
+assert "r = drm_release(inode, filp);" in release
+device_init = function_body(device, "int amdgpu_device_init(struct amdgpu_device *adev,")
+assert "init_completion(&adev->gmux_remove_done);" in device_init
+assert "struct completion\tgmux_remove_done;" in amdgpu_header
 
 unplug_start = drm_drv.index("void drm_dev_unplug(struct drm_device *dev)")
 unplug_end = drm_drv.index("EXPORT_SYMBOL(drm_dev_unplug);", unplug_start)
@@ -124,6 +138,27 @@ assert "dev->driver->postclose(dev, file);" in file_free
 assert "dma_fence_wait(vm->last_unlocked, false);" in vm
 assert "dma_fence_wait(vm->last_tlb_flush, false);" in vm
 assert "gmc_v7_0_set_prt" in vm_gmc and "RREG32(mmVM_PRT_CNTL)" in vm_gmc
+
+# Close-time CSA and seq64 cleanup manipulate VM bookkeeping; they do not
+# submit replacement page-table jobs after the remove completion gate opens.
+csa_unmap = function_body(csa, "int amdgpu_unmap_static_csa(")
+assert "amdgpu_vm_bo_unmap(adev, bo_va, csa_addr)" in csa_unmap
+assert "amdgpu_vm_bo_del(adev, bo_va)" in csa_unmap
+assert not any(token in csa_unmap for token in ("amdgpu_vm_update_range(", "amdgpu_ib_schedule(", "amdgpu_job_submit("))
+seq64_unmap = function_body(seq64, "void amdgpu_seq64_unmap(")
+assert "amdgpu_vm_bo_del(adev, fpriv->seq64_va)" in seq64_unmap
+assert not any(token in seq64_unmap for token in ("amdgpu_vm_update_range(", "amdgpu_ib_schedule(", "amdgpu_job_submit("))
+vm_bo_del = function_body(vm, "void amdgpu_vm_bo_del(")
+assert "list_add(&mapping->list, &vm->freed)" in vm_bo_del
+assert not any(token in vm_bo_del for token in ("RREG32(", "WREG32(", "amdgpu_ib_schedule(", "amdgpu_job_submit("))
+vm_fini = function_body(vm, "void amdgpu_vm_fini(")
+assert vm_fini.index("dma_fence_wait(vm->last_unlocked") < vm_fini.index("amdgpu_vm_pt_free_root(")
+assert vm_fini.index("dma_fence_wait(vm->last_tlb_flush") < vm_fini.index("amdgpu_vm_pt_free_root(")
+assert fini.index("amdgpu_fence_driver_hw_fini(adev);") < fini.index("amdgpu_device_ip_fini_early(adev);")
+for source, signature in ((uvd, "void amdgpu_uvd_free_handles("),
+                          (vce, "void amdgpu_vce_free_handles(")):
+    cleanup = function_body(source, signature)
+    assert "if (hw_access_allowed)" in cleanup
 
 # The new upstream unplug proposal addresses AMDGPU user queues. Verify that
 # this qualified CHIP_VERDE source has no SI user-queue engines registered.
@@ -187,9 +222,11 @@ for release in ("encoder->funcs->destroy(encoder)", "drm_connector_put(connector
                 "drm_property_blob_put(blob)", "drm_framebuffer_free(&fb->base.refcount)"):
     assert release in cleanup, release
 
-print("PASS: failed-resume remove ordering, KMS shutdown skip, fence completion, and common MMIO quarantine are wired")
+print("PASS: failed-resume remove ordering, GMUX close/remove serialization, KMS shutdown skip, fence completion, and common MMIO quarantine are wired")
+print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
+print("PARTIAL: VM finalization still waits on fences and releases BO/VMID state; patch 0024 orders late closes after fini_hw, but callback execution and fence lifetime remain untested")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
 print("PARTIAL: HPD/DM IRQ disable and dispatch return before DC register accesses when hardware is inaccessible")
 print("PARTIAL: DRM mode-config cleanup remains managed and runs at final DRM release; this does not prove every AMDGPU postclose/IP teardown path is safe")
-print("REVIEW BLOCKER: postclose VM/CSA/seq64 cleanup runs after the release unplug guard and is not synchronized against concurrent KMS/IP finalization")
+print("PARTIAL: source assertions cover ordering only; they do not execute close/removal concurrency or real GPU fences")
 PY
