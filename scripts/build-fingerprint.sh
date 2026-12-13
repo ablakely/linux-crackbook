@@ -30,6 +30,7 @@ patches=(
   patches/0014-vga-switcheroo-gmux-only-readiness.patch
   patches/0015-amdgpu-gmux-postclose-resume-failure.patch
   patches/0016-amdgpu-gmux-postclose-access-test.patch
+  patches/0017-amdgpu-gmux-suspend-rollback-error.patch
 )
 hash_build_objects() {
 	(
@@ -110,6 +111,8 @@ current="$root/build/completed-build.current"
     tests/test-pci-vendor-identities.sh tests/test-switcheroo-gmux-domain.sh \
     tests/test-grub-entry-generator.sh tests/test-acpi-pr3-script.sh \
     tests/test-recovery-package-coexistence.sh \
+    tests/test-applesmc-charge-key-helper.sh \
+    tests/test-gmux-suspend-rollback-error.sh \
     dist/linux-6.18.67.tar.xz "${patches[@]}"
   cd "$src"
   sha256sum "${artifacts[@]}" "${patched[@]}"

@@ -8,21 +8,27 @@ scripts/check-static.sh
 tests/test-grub-entry-generator.sh
 tests/test-pci-vendor-identities.sh
 tests/test-switcheroo-gmux-domain.sh
+tests/test-applesmc-charge-key-helper.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
 ```
 
 The ACPI test reads owner-supplied tables from `~/crackbook-qualification/runtime-pm/` by default; raw tables are not stored in this repository. `scripts/validate-source.sh /path/to/linux-6.18.67` checks hashes and cumulatively applies every Arch and CrackBook patch to a disposable tree. `scripts/compare-compiled-source.sh BASELINE COMPILED_TREE` additionally verifies byte equality for every patched file.
 
-The KUnit suite is `apple-gmux-power-transition`; use the pinned source tree and a UML build directory, for example:
+The KUnit suite is `apple-gmux-power-transition`. UML is blocked in the current sandbox because its ptrace operation is denied. An isolated QEMU x86_64 run avoids UML ptrace; with the full patch series applied to a clean source extraction:
 
 ```sh
-cd build/runtimepm-work
+cd build/kunit-source
 python3 tools/testing/kunit/kunit.py run \
-  --arch um --build_dir ../kunit-um \
-  --kunitconfig ../../tests/kunitconfig --jobs 1 \
+  --arch x86_64 \
+  --build_dir "$PWD/../kunit-qemu" \
+  --kunitconfig "$PWD/../../tests/kunitconfig" --jobs 4 \
   --summary 'apple-gmux-power-transition.*'
 ```
 
-The sandbox may deny UML's ptrace operation; the kernel tests themselves do not alter the host. Current KUnit coverage exercises shared transition, identity/topology, PCI restore-order, and access-policy helpers. It does not execute the complete GMUX driver, VGA switcheroo runtime PM callbacks, AMDGPU driver callbacks, actual indexed I/O/GPE, HDA, PRIME, external displays, system sleep, or hardware power transitions. See `runtime-pm-qualification.md` for outstanding integration and physical gates.
+On 2026-12-13 this QEMU command completed with 13 tests passed; QEMU fell back to TCG because `/dev/kvm` is unavailable on THICCpad. The suite exercises shared transition, identity/topology, PCI restore-order, and access-policy helpers. It does not execute the complete GMUX driver, VGA switcheroo runtime PM callbacks, AMDGPU driver callbacks, actual indexed I/O/GPE, HDA, PRIME, external displays, system sleep, or hardware power transitions. See `runtime-pm-qualification.md` for outstanding integration and physical gates.
 
 `test-switcheroo-gmux-domain.sh` is a source-level regression check for the production callback wiring: only the explicit GMUX domain resolves the optional apple-gmux readiness export; generic AMDGPU PX and nouveau use the original resume path. It does not execute the kernel callbacks or qualify hardware.
+
+`test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, and BCLM output. It does not exercise the physical SMC or selector races with another process.
+
+`test-gmux-suspend-rollback-error.sh` inspects the cumulative patched production runtime-suspend callback. It ensures the PCI D3hot transition rollback-failure branch remains quarantined and returns an error rather than reporting successful suspension. It is a source regression, not execution of the PM callback or a hardware transition.

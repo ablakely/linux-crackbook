@@ -15,14 +15,16 @@ The current patch series is an experimental, default-disabled kernel implementat
 | Powered-off access | `no_hw_access`, AMDGPU AUX/display/background work and switcheroo resume | Static review/compiled code only; no runtime fault-injection harness for all AMDGPU call sites |
 | Usage accounting / PRIME | Runtime references, render-node opens/jobs/fences and wake-before-access | Not exercised by current KUnit tests; requires DRM runtime integration tests and physical PRIME qualification |
 | Audio dependency | Existing PCI supplier/consumer link and active HDA/HDMI audio | No new device link added; source topology reviewed; audio playback and PM ordering untested |
-| External display | Current route eligibility fails closed unless external route is Intel and switchable | Physical CrackBook's observed route is discrete; opt-in mode is expected to refuse there. Hotplug not tested |
+| External display | Indexed GMUX source treats the fixed `external=0x03` route as Radeon routing and permits opt-in only with the explicit all-boot unplugged assertion; connected DRM connectors veto suspend | CrackBook's external route is Radeon and not switchable. Automatic hotplug wake is absent; HDMI versus Thunderbolt connector/audio behavior remains physically unmeasured |
 | Remove, unbind, and system sleep | Resume-before-remove and suspended callback guards | Source review/compile only; physical cycles and injected teardown failures remain required |
+| Failed runtime-resume DRM release/postclose | `.release` flushes/waits eviction fences and tears down userqueues before `postclose`; failed-resume `postclose` gates UVD/VCE close jobs but still performs CSA/seq64 unlink, scheduler/context teardown, VM fence waits, PRT/page-table release, and BO-list cleanup | Unresolved safety blocker; some paths can wait on hardware-dependent fences or issue GMC MMIO. No safe deferred cleanup or device-loss contract has been implemented |
+| GMUX D3hot rollback failure | Patch 0017 source regression requires the callback to return the original PCI transition error with no-hardware-access quarantine retained | Static production-source regression only; callback execution and runtime PM state bookkeeping remain untested |
 
 The GRUB generator regression suite covers argument newline/CR rejection, valid UUID path-traversal rejection, conflicting runtime PM flags, fixed boot overrides, and preservation of ordinary additive kernel arguments. The ACPI script regression suite checks missing inputs, malformed tables, PEG0 matching, and `_PR3` nameseg detection. These are tooling checks, not driver tests.
 
 ## Physical qualification gates (not performed)
 
-Before any runtime PM activation, separately authorize installation and reboot, verify SSH recovery from another host, and preserve stock LTS plus revision-2 kernel, initramfs, and modules. First boot revision 3 with `amdgpu.gmux_runpm=0`; then verify the known-good Intel panel/console/rendering and Radeon PRIME path.
+Before any runtime PM activation, separately authorize installation and reboot, verify SSH recovery from another host, and preserve stock LTS plus revision-2 kernel, initramfs, and modules. First boot a software-qualified candidate with `amdgpu.gmux_runpm=0`; then verify the known-good Intel panel/console/rendering and Radeon PRIME path. Runtime PM remains blocked on source-level teardown correctness.
 
 Only after disabled-mode success and read-only proof that all exact model/device/GMUX/routing guards pass may an explicitly authorized test use `amdgpu.gmux_runpm=1`. Do not force `amdgpu.runpm=1/2` or write runtime-control sysfs nodes. Observe the actual device power state independently from software acknowledgement; one GMUX completion is not proof PCI config or MMIO is ready.
 

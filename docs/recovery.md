@@ -1,6 +1,56 @@
 # Additive install and recovery procedure (not executed)
 
-The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Pkgrel 5 is software-built and package-inspected but uninstalled and not physically qualified. The commands below are preparation for separately authorized installation; this repository has not executed them.
+The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Pkgrel 6 is software-built and package-inspected but uninstalled and not physically qualified. The commands below are preparation for separately authorized installation; this repository has not executed them.
+
+## Revision-2 input availability
+
+THICCpad's `packages/` directory contains pkgrel 3–6 kernel and headers archives, not pkgrel 2. A local search also found no revision-2 archive. The owner supplied these expected package hashes:
+
+```text
+linux-crackbook-6.18.67-2-x86_64.pkg.tar.zst
+  2dd7a1c5171b7e2d9461d79925ddd83714009dd97bd681a35bd7b897272fb86e
+linux-crackbook-headers-6.18.67-2-x86_64.pkg.tar.zst
+  9a774a4373b36eff0aad26a3d65acd79a87bbf7ea609f3fe76d0b445788dd623
+```
+
+The real recovery package has not been built. First check CrackBook's package cache and installed paths read-only. Substitute its SSH alias if it is not `crackbook`:
+
+```sh
+ssh aaron@crackbook 'uname -r; pacman -Q linux-crackbook; \
+  find /var/cache/pacman/pkg -maxdepth 1 -type f \
+    -name "linux-crackbook-6.18.67-2-*.pkg.tar.zst" -print; \
+  ls -l /usr/lib/modules/6.18.67-2-crackbook/vmlinuz \
+    /usr/lib/modules/6.18.67-2-crackbook/modules.dep \
+    /boot/initramfs-linux-crackbook.img'
+```
+
+If the pkgrel-2 archive is present, copy it to THICCpad and require the expected SHA-256 before extraction. If it is absent but CrackBook still has the exact module tree and matching initramfs, retrieve only those read-only inputs. The kernel image installed by this PKGBUILD is `/usr/lib/modules/6.18.67-2-crackbook/vmlinuz`; it is not `/boot/vmlinuz-crackbook-2`. Verify the initramfs path from CrackBook's actual boot entry before copying it. Do not run package installation or modify boot files as part of retrieval.
+
+For a direct read-only transfer to THICCpad (set `THICCPAD_STAGE` to a new local staging directory first), stream the confirmed image, initramfs, and complete module tree:
+
+```sh
+THICCPAD_STAGE="$HOME/projects/linux-crackbook/build/revision2-recovery-input"
+mkdir -p "$THICCPAD_STAGE/raw"
+ssh aaron@crackbook 'tar -C / -cf - \
+  usr/lib/modules/6.18.67-2-crackbook \
+  boot/initramfs-linux-crackbook.img' \
+  | tar -C "$THICCPAD_STAGE/raw" -xf -
+install -Dm0644 \
+  "$THICCPAD_STAGE/raw/usr/lib/modules/6.18.67-2-crackbook/vmlinuz" \
+  "$THICCPAD_STAGE/boot/vmlinuz"
+install -Dm0644 \
+  "$THICCPAD_STAGE/raw/boot/initramfs-linux-crackbook.img" \
+  "$THICCPAD_STAGE/boot/initramfs.img"
+mkdir -p "$THICCPAD_STAGE/usr/lib/modules"
+mv "$THICCPAD_STAGE/raw/usr/lib/modules/6.18.67-2-crackbook" \
+  "$THICCPAD_STAGE/usr/lib/modules/6.18.67-2-crackbook"
+find "$THICCPAD_STAGE/usr/lib/modules/6.18.67-2-crackbook" -type f -print0 \
+  | sort -z | xargs -0 sha256sum > "$THICCPAD_STAGE/modules.sha256"
+sha256sum "$THICCPAD_STAGE/boot/vmlinuz" "$THICCPAD_STAGE/boot/initramfs.img" \
+  > "$THICCPAD_STAGE/images.sha256"
+```
+
+Before running this example, confirm the boot entry's initramfs path and replace it in the `ssh` tar list if needed. The transfer requires enough room for the full module tree on both machines; use `df -h` first. Compare image and module hashes with any retained verified pkgrel-2 archive or owner records, then record a manifest for the staged files. Do not treat a matching kernel release string by itself as proof that the initramfs and modules match.
 
 ## Preserve revision 2 before a package upgrade
 
@@ -10,9 +60,9 @@ The package name is unchanged between revisions, so upgrading may remove revisio
 sudo install -d -m 0755 /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook
 sudo cp -a /usr/lib/modules/6.18.67-2-crackbook \
   /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook/modules
-sudo cp -a /boot/vmlinuz-crackbook-2 \
+sudo cp -a /usr/lib/modules/6.18.67-2-crackbook/vmlinuz \
   /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook/vmlinuz
-sudo cp -a /boot/initramfs-crackbook-2.img \
+sudo cp -a /boot/initramfs-linux-crackbook.img \
   /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook/initramfs.img
 sudo sha256sum /var/lib/linux-crackbook-recovery/6.18.67-2-crackbook/{vmlinuz,initramfs.img}
 ```
@@ -37,7 +87,7 @@ scripts/gen-grub-hybrid-entries.sh \
 
 Review the generated output locally. If later authorized, append it to a separate additive GRUB custom-entry file without replacing generated Arch entries or other owner entries. Never edit the saved default during qualification. The hybrid entries carry the physically qualified display workaround `initcall_blacklist=sysfb_init`; the Radeon recovery path does not.
 
-Use paths that have been verified to refer to pkgrel 5's kernel image and matching initramfs. Preserve existing stock Arch LTS and revision-2 entries independently; the generator adds only the three pkgrel-5 choices and does not create or replace either recovery entry.
+Use paths verified to refer to the candidate image and matching initramfs. Preserve existing stock Arch LTS and revision-2 entries independently; the generator adds only candidate choices and does not create or replace either recovery entry.
 
 ## Physical qualification sequence (requires separate authorization)
 

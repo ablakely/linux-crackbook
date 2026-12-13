@@ -1,0 +1,21 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH] drm/amdgpu: report failed GMUX suspend rollback
+
+If PCI D3hot entry fails and restoring the still-powered Radeon also fails,
+runtime suspend must return an error. Returning success lets the switcheroo
+domain remove GMUX power and tells the PM core that the device suspended even
+though driver rollback did not complete. Preserve the original PCI transition
+error so the switcheroo domain keeps the rail on; the existing quarantine
+flags prevent treating the GPU as ready.
+
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -3110,7 +3110,7 @@
+ 				dev_err(adev->dev,
+ 					"GMUX PCI D3hot transition failed (%d) and driver rollback failed (%d); GPU access remains blocked\n",
+ 					ret, resume_ret);
+-				return 0;
++				return ret;
+ 			}
+ 			adev->in_runpm = false;
+ 			return ret;

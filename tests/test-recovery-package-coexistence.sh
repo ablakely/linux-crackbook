@@ -54,9 +54,9 @@ EOF
 	)
 }
 make_fixture_kernel_pkg "$tmp/old" 2 6.18.67-2-crackbook
-make_fixture_kernel_pkg "$tmp/new" 6 6.18.67-6-crackbook
+make_fixture_kernel_pkg "$tmp/new" 7 6.18.67-7-crackbook
 old_pkg=$(find "$tmp/pkgs" -maxdepth 1 -name 'linux-crackbook-6.18.67-2-*.pkg.tar.*' -print -quit)
-new_pkg=$(find "$tmp/pkgs" -maxdepth 1 -name 'linux-crackbook-6.18.67-6-*.pkg.tar.*' -print -quit)
+new_pkg=$(find "$tmp/pkgs" -maxdepth 1 -name 'linux-crackbook-6.18.67-7-*.pkg.tar.*' -print -quit)
 [[ -n $old_pkg && -n $new_pkg ]]
 
 cat > "$tmp/pacman.conf" <<EOF

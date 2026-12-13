@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=6
+pkgrel=7
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -56,6 +56,7 @@ source=(
   patches/0014-vga-switcheroo-gmux-only-readiness.patch
   patches/0015-amdgpu-gmux-postclose-resume-failure.patch
   patches/0016-amdgpu-gmux-postclose-access-test.patch
+  patches/0017-amdgpu-gmux-suspend-rollback-error.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -83,6 +84,7 @@ sha256sums=(
   '5300e81d075f0b0eb6c42d2cee31a8b34ddfdce3f7457eb765d3c15f78c91fa2'
   '1e7160a0d1bbe21cb94c3566e0402fd362960f68a4955a81729462f6884f3e72'
   '5af40fa98480a7309bd165286a01c5904e73ecda9b5a385bf5eefa987ae0fb51'
+  'bf94975de6503daeb91e2fccbfb25f2ed85a530d8954e81a8f5069a28e472fdb'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')
