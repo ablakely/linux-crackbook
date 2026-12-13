@@ -44,6 +44,8 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 
 `test-gmux-internal-client-gate.sh` checks the production runtime-suspend callback reads both DRM user and internal-client lists while holding `filelist_mutex`. This is a static source regression; it does not execute fbdev client operations or prove that an internal client has no outstanding GPU work.
 
+`test-gmux-remove-device-loss.sh` checks failed-resume remove ordering, force completion of unplugged GPU fences, the Verde indirect MMIO accessors, and the GMUX release/postclose source path. Its final `REVIEW BLOCKER` line is intentional: postclose still runs outside the unplug critical section, so the test does not qualify or resolve concurrency with KMS/IP finalization.
+
 `test-gmux-system-sleep-gate.sh` checks active GMUX client lifetimes are revalidated in the PM `prepare`, `suspend`, `freeze`, and `poweroff` callbacks. This is a static callback-wiring check; it does not execute system-sleep transitions or validate PM-core locking.
 
 `test-amd-dc-status-mapping.sh` checks the pinned AMD Display Core enum value, human-readable status string, DP/virtual-only link-settings failure branch, eDP's verified-link-capability decision, `dc_state_add_stream()` warning path, connector mode probing through temporary DC stream validation including its BPC retries, and atomic `dm_update_crtc_state()` connector selection through stream addition. It guards source interpretation for the owner-reported display-wake log; it does not identify the physical stream, reproduce DPMS behavior, or validate a fix.

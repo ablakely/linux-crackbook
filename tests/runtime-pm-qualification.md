@@ -37,7 +37,7 @@ The GRUB generator regression suite covers argument newline/CR rejection, valid 
 | DRM user-file open, ioctl, release, postclose, VM/CSA/seq64 cleanup | None | None | `test-gmux-open-file-gate.sh`; failed-resume source audit | Runtime PM and forced removal not tested |
 | DRM internal/fbdev client suspend exclusion | None | None | `test-gmux-internal-client-gate.sh` | Not tested; persistent client may prevent suspend |
 | AMDGPU system suspend/freeze/poweroff and late-open veto | None | None | `test-gmux-system-sleep-gate.sh` | Not tested |
-| Failed resume/removal, unplugged fence completion and Verde MMIO guard | None | None | `test-gmux-remove-device-loss.sh`; focused source review | Not tested; race/resource teardown semantics remain open |
+| Failed resume/removal, unplugged fence completion and Verde MMIO guard | None | None | `test-gmux-remove-device-loss.sh`; focused source review | Static path assertions pass, but test deliberately reports that DRM postclose cleanup is not synchronized against concurrent KMS/IP finalization; unresolved safety blocker |
 | HDA supplier/consumer and HDMI/DP audio | None | None | PCI device-link source/evidence review | Ordinary audio PM observed; audio while GMUX runtime suspended not tested |
 | PRIME renderer wake and context release | None | None | Mesa/DRM lifetime review | Revision-2 PRIME works with Radeon active; PRIME wake from suspended state not tested |
 | External connector, HPD/AUX and wake | None | None | Indexed GPE and fixed-route source review | Revision-2 HDMI output steady-state works; runtime-suspended hotplug not tested |

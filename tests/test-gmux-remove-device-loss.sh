@@ -9,15 +9,20 @@ device=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 fence=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_fence.c
 si=$tree/drivers/gpu/drm/amd/amdgpu/si.c
 macros=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu.h
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros"; do
+drm_drv=$tree/drivers/gpu/drm/drm_drv.c
+drm_file=$tree/drivers/gpu/drm/drm_file.c
+vm=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
+vm_gmc=$tree/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" <<'PY'
 from pathlib import Path
 import sys
 
-drv, kms, device, fence, si, macros = (Path(p).read_text() for p in sys.argv[1:])
+drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc = \
+    (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
 remove_end = drv.index("static void\namdgpu_pci_shutdown", remove_start)
@@ -80,5 +85,33 @@ for name in ("si_pcie_rreg", "si_pcie_wreg", "si_pciep_rreg", "si_pciep_wreg",
 assert "#define RREG32(reg) amdgpu_device_rreg(adev, (reg), 0)" in macros
 assert "#define WREG32(reg, v) amdgpu_device_wreg(adev, (reg), (v), 0)" in macros
 
-print("PASS: failed-resume removal ordering, unplug fence completion, Verde indirect accessor quarantine, and common MMIO guards are wired")
+postclose_start = kms.index("void amdgpu_driver_postclose_kms(")
+postclose_end = kms.index("void amdgpu_driver_release_kms(", postclose_start)
+postclose = kms[postclose_start:postclose_end]
+assert "amdgpu_unmap_static_csa" in postclose
+assert "amdgpu_seq64_unmap" in postclose
+assert "amdgpu_vm_fini(adev, &fpriv->vm)" in postclose
+assert "drm_dev_enter(" not in postclose
+
+release_start = drv.index("static int amdgpu_drm_release(")
+release_end = drv.index("static const struct file_operations amdgpu_driver_kms_fops", release_start)
+release = drv[release_start:release_end]
+assert "drm_dev_enter(dev, &idx)" in release
+assert "drm_dev_exit(idx);" in release
+assert "return drm_release(inode, filp);" in release
+assert release.index("drm_dev_exit(idx);") < release.index("return drm_release(inode, filp);")
+
+unplug_start = drm_drv.index("void drm_dev_unplug(struct drm_device *dev)")
+unplug_end = drm_drv.index("EXPORT_SYMBOL(drm_dev_unplug);", unplug_start)
+unplug = drm_drv[unplug_start:unplug_end]
+assert unplug.index("drm_dev_synchronize_unplug(dev);") < unplug.index("drm_dev_unregister(dev);")
+file_free = function_body(drm_file, "void drm_file_free(struct drm_file *file)")
+assert "dev->driver->postclose(dev, file);" in file_free
+
+assert "dma_fence_wait(vm->last_unlocked, false);" in vm
+assert "dma_fence_wait(vm->last_tlb_flush, false);" in vm
+assert "gmc_v7_0_set_prt" in vm_gmc and "RREG32(mmVM_PRT_CNTL)" in vm_gmc
+
+print("PASS: failed-resume remove ordering, fence completion, and common MMIO quarantine are wired")
+print("REVIEW BLOCKER: postclose VM/CSA/seq64 cleanup runs after the release unplug guard and is not synchronized against concurrent KMS/IP finalization")
 PY
