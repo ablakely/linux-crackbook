@@ -1,0 +1,28 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 32/32] drm/amd/display: drain VRR updates before Display Core suspend
+
+The DM suspend path disables DRM display state and quiesces HPD work before
+putting Display Core into D3. Drain queued VMIN/VRR offload updates in that
+interval so the final update from the last vblank cannot run after DC power
+state changes. This complements patch 0031's finalization drain.
+It does not serialize other Display Core callbacks against hardware loss.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -3341,6 +3341,14 @@
+ 
+ 	hpd_rx_irq_work_suspend(dm);
+ 
++	/*
++	 * dm_cache_state() has disabled the display CRTCs and their vblank
++	 * producers. Drain VMIN/VRR work queued by the last updates before
++	 * Display Core enters D3.
++	 */
++	if (dm->vupdate_workqueue)
++		flush_workqueue(dm->vupdate_workqueue);
++
+ 	dc_set_power_state(dm->dc, DC_ACPI_CM_POWER_STATE_D3);
+ 
+ 	if (dm->dc->caps.ips_support && adev->in_s0ix)
