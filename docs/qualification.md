@@ -290,10 +290,16 @@ The ordered 30-patch cumulative source application, strict checkpatch (0 warning
 Focused Kbuild compiled `amdgpu_dm.o` and `amdgpu_dm_crtc.o` using the retained pkgrel-6 prepared configuration and correct AMDGPU display target paths. Source files, existing objects, command files and configuration were restored and byte-compared. Peak sampled package temperature was 60°C; free disk remained about 76 GiB.
 
 This is not a full kernel/modules build or package. No pkgrel-19 package hashes exist. Static work-order tests do not execute queue/teardown interleavings. The fix closes the identified pending idle-work free race but does not serialize other in-flight DC callbacks against hardware loss. Runtime PM remains default-disabled, physically unqualified and not ready for installation.
-
-
 ## Detached signature verifier tooling
 
 `scripts/verify-detached-signature.sh` verifies a detached signature with real `gpgv` only after the caller supplies an independently trusted keyring SHA-256 and signer fingerprint. It copies the keyring, payload, and signature into a private temporary directory, checks the keyring digest, and requires exactly one `VALIDSIG` whose signing or primary fingerprint matches the pin. `tests/test-detached-signature.sh` exercises fail-closed status parsing and mutation cases with a mocked `gpgv` protocol fixture; it does not provide cryptographic qualification.
 
 Real cryptographic smoke check: the helper successfully verified the locally cached signed `acpica-20260930-2-x86_64.pkg.tar.zst` using `/etc/pacman.d/gnupg/pubring.gpg`, keyring SHA-256 `b13f8f72036caf8d4e5a6c274990b27e717d1ac5b4b2b38d2a7cd71240a7e79d`, and primary signer fingerprint `991F6E3F0765CF6295888586139B09DA5BF0D338`. This validates the helper against real `gpgv`; it does not validate the provenance of an Arch kernel source signing key or the Arch package-signature workflow.
+
+## VRR workqueue lifetime correction — pkgrel 20 source qualification
+
+Patch 0031 moves dynamically allocated VMIN/VRR timing updates from global `system_wq` to a per-device queue with normal scheduling priority. The workqueue is allocated before DC callback registration; IRQ producer callbacks are unregistered on both initialization unwind and normal DM hardware teardown; queue destruction drains retained stream work before connector, DC, and `dc_lock` destruction. If queue allocation is unavailable, the enqueue path releases the stream reference and work allocations. Patch SHA-256: `b4220c1b8e1c98cd99fdf8df7698222062846bc54eac3f8825b75f0e7cbd4503`.
+
+`tests/test-gmux-vrr-work-drain.sh` passed against the cumulative production-source tree. The complete 31-patch series applied to the pinned Linux 6.18.67 source. Focused `amdgpu_dm.o` compilation passed using the retained pkgrel-6 configured source/output tree and isolated Rust toolchain; prior source, header, object, Kbuild command file, and configuration hashes were restored and verified. An earlier invocation with the wrong target path failed to find `dm_services_types.h`; the corrected AMDGPU object alias compiled successfully. No full kernel build or packages were generated at pkgrel 20.
+
+This closes the identified asynchronous work use-after-free window at final teardown. It does not serialize a callback already executing in DC against an independent runtime power transition or surprise hardware loss. No runtime PM was enabled and no hardware transition occurred.
