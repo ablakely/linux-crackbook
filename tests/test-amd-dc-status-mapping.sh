@@ -72,6 +72,8 @@ mode_valid = body(dm, "enum drm_mode_status amdgpu_dm_connector_mode_valid(")
 assert "create_validate_stream_for_sink(" in mode_valid
 validate = body(dm, "create_validate_stream_for_sink(")
 assert "dm_validate_stream_and_context(adev->dm.dc, stream)" in validate
+assert "requested_bpc -= 2" in validate
+assert "while (stream == NULL && requested_bpc >= bpc_limit)" in validate
 validate_context = body(dm, "static enum dc_status dm_validate_stream_and_context(")
 assert "dc_state_add_stream(dc, dc_state, stream)" in validate_context
 
