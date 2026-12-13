@@ -49,7 +49,7 @@ On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; af
 
 `test-gmux-internal-client-gate.sh` checks the production runtime-suspend callback reads both DRM user and internal-client lists while holding `filelist_mutex`. This is a static source regression; it does not execute fbdev client operations or prove that an internal client has no outstanding GPU work.
 
-`test-gmux-remove-device-loss.sh` checks failed-resume remove ordering, force completion of unplugged GPU fences, the Verde indirect MMIO accessors, and the GMUX release/postclose source path. Its final `REVIEW BLOCKER` line is intentional: postclose still runs outside the unplug critical section, so the test does not qualify or resolve concurrency with KMS/IP finalization.
+`test-gmux-remove-device-loss.sh` checks failed-resume remove ordering, force completion of unplugged GPU fences, the Verde indirect MMIO accessors, and the GMUX release/postclose source path. It confirms that pinned SI/CHIP_VERDE registers no AMDGPU user-queue engines and flags that failed-GMUX removal still reaches DRM atomic/DC, HPD, and IRQ shutdown without a no-hardware-access contract. Its `REVIEW BLOCKER` lines are intentional; this static source regression does not qualify or resolve callback concurrency or powered-off DC teardown.
 
 `test-gmux-system-sleep-gate.sh` checks active GMUX client lifetimes are revalidated in the PM `prepare`, `suspend`, `freeze`, and `poweroff` callbacks. This is a static callback-wiring check; it does not execute system-sleep transitions or validate PM-core locking.
 
