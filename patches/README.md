@@ -36,3 +36,5 @@ Arch's three downstream patches are retrieved unchanged from packaging commit `9
 27. `0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch` stops per-IP interrupt-disable callbacks when GMUX access is quarantined; it does not cover other hardware-facing teardown callbacks.
 
 28. 0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch makes queued DC idle/vblank workers skip register-facing work after GMUX access loss while retaining stream/work cleanup. It does not serialize access loss against work already executing.
+
+29. 0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch gates queued VRR, DMUB, HPD RX and HDMI debounce workers after access loss while retaining their software cleanup; it does not serialize an in-flight worker.
