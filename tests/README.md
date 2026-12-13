@@ -68,3 +68,5 @@ The same test verifies patch 0025 guards each top-level/deferred IH consumer and
 test-gmux-dm-work-guard.sh statically checks that queued Display Core idle/vblank work skips hardware-facing callbacks after GMUX access loss and still releases its software references. It cannot execute the callbacks or serialize a concurrent transition already in progress.
 
 `test-gmux-dm-async-work-guard.sh` statically checks readiness tests before queued VRR, DMUB, HPD RX and HDMI debounce hardware-facing work and verifies retained work/reference cleanup. It does not execute callbacks or serialize a transition racing a worker already inside Display Core.
+
+`test-gmux-idle-work-drain.sh` checks vblank-producer shutdown, idle worker disable/flush order, `READ_ONCE`/`WRITE_ONCE` state access, and that the work container is freed only after flush. It is static ordering coverage, not concurrent callback execution.

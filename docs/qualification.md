@@ -280,3 +280,13 @@ Strict checkpatch: 0 errors, 0 warnings. The ordered 29-patch series applies aga
 Focused `amdgpu_dm.o` compilation passed through Kbuild's AMDGPU display object path. The retained pkgrel-6 source, object, command file, and prepared configuration were restored and byte-compared. Peak sampled CPU package temperature was 64°C; available disk remained 76 GiB. This was a one-object focused compile, not a full kernel/modules build or package.
 
 No pkgrel-18 package hashes exist because no packages were generated. The latest full kernel/packages remain pkgrel 6. Static source tests do not exercise callback execution or concurrent removal. Experimental PM is still default-disabled, source integration is incomplete, and hardware power transitions remain unqualified and unauthorized.
+
+# Pkgrel 19 — drain pending idle worker before freeing
+
+Patch 0030 (`sha256 a870523a2bc5db1ac6f830e0b74f1dce086f863481c9b5c134b0fd64581282f7`) fixes a work-state lifetime gap in `amdgpu_dm_fini()`. Its prior `running`-flag conditional could miss a queued item whose callback had not started and set `running=true`; teardown now destroys the vblank workqueue (the idle-work producer), clears `enable`, and unconditionally flushes the idle work before freeing its container. Worker state is read/written with READ_ONCE/WRITE_ONCE. The source regression checks the producer/disable/flush/free ordering.
+
+The ordered 30-patch cumulative source application, strict checkpatch (0 warnings), source manifest, shell syntax, complete applicable fail-fast shell regression suite, all three Display Core work/teardown regressions, ACPI/iASL inspection, and synthetic recovery package coexistence pass. `makepkg --printsrcinfo` reports `6.18.67-19`.
+
+Focused Kbuild compiled `amdgpu_dm.o` and `amdgpu_dm_crtc.o` using the retained pkgrel-6 prepared configuration and correct AMDGPU display target paths. Source files, existing objects, command files and configuration were restored and byte-compared. Peak sampled package temperature was 60°C; free disk remained about 76 GiB.
+
+This is not a full kernel/modules build or package. No pkgrel-19 package hashes exist. Static work-order tests do not execute queue/teardown interleavings. The fix closes the identified pending idle-work free race but does not serialize other in-flight DC callbacks against hardware loss. Runtime PM remains default-disabled, physically unqualified and not ready for installation.

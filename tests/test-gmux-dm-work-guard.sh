@@ -21,7 +21,7 @@ def body(signature):
 idle = body("static void amdgpu_dm_idle_worker(")
 assert idle.count("amdgpu_device_skip_hw_access(idle_work->dm->adev)") >= 3
 assert idle.index("amdgpu_device_skip_hw_access(idle_work->dm->adev)") < idle.index("dc_allow_idle_optimizations(")
-assert idle.rindex("idle_work->dm->idle_workqueue->running = false;") > idle.index("while (idle_work->enable)")
+assert idle.rindex("WRITE_ONCE(idle_work->dm->idle_workqueue->running, false)") > idle.index("while (READ_ONCE(idle_work->enable))")
 vblank = body("static void amdgpu_dm_crtc_vblank_control_worker(")
 guard = vblank.index("amdgpu_device_skip_hw_access(dm->adev)")
 for op in ("dm->active_vblank_irq_count++", "amdgpu_dm_crtc_set_panel_sr_feature(",

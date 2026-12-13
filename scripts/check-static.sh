@@ -77,8 +77,9 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	"$root/tests/test-gmux-internal-client-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-system-sleep-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-dm-irq-guard.sh" "$root/build/patch-validation"
-	"$root/tests/test-gmux-dm-work-guard.sh" "$root/build/kunit-source"
+	"$root/tests/test-gmux-dm-work-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-dm-async-work-guard.sh" "$root/build/patch-validation"
+	"$root/tests/test-gmux-idle-work-drain.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
