@@ -1,11 +1,11 @@
 From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
 Subject: [PATCH] fbcon: hand off to another registered framebuffer on unbind
 
-During framebuffer removal, fbcon_fb_unbind() runs before the framebuffer is
-removed from fbcon_registered_fb. It only looks for a replacement already
-mapped to a console. A registered replacement can therefore be missed, fbcon
-can be unbound, and fbcon_fb_unregistered() can later update info_idx and the
-console map without binding fbcon again.
+During framebuffer removal, fbcon_fb_unbind() runs before the framebuffer
+is removed from fbcon_registered_fb. It only searches for a replacement
+already mapped to a console. A registered replacement can therefore be
+missed, fbcon can be unbound, and fbcon_fb_unregistered() can later update
+info_idx and the console map without binding fbcon again.
 
 When there is no mapped replacement, select the first other registered fb
 before falling back to the dummy console. This uses the same ordering as

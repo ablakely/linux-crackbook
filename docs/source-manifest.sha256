@@ -24,4 +24,4 @@ bf94975de6503daeb91e2fccbfb25f2ed85a530d8954e81a8f5069a28e472fdb  patches/0017-a
 1515e94b80cd5f08972ba63f470d482165a38b37754017a8273f72c8780f546e  patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
 ad9ea3221cabc8f74efdd3884c5b89015390fd6df29fa646388532f0e73ad6a0  patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch
 e21bafae509183c9c64d80f868a2b8c036aff9c39c5e51992448fe194c1b5c84  patches/0020-amdgpu-gmux-system-sleep-client-gate.patch
-e7f7752947c8a835fbc6422552a249cb36c5f0231a248a4d12bd48d005cbcba4  patches/0021-fbcon-select-registered-handoff.patch
+80fd5d4ed37808adf5cf2523107390ebfd34932dc18c9f7dd62de148f0865d30  patches/0021-fbcon-select-registered-handoff.patch
