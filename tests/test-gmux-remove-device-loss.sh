@@ -13,15 +13,19 @@ drm_drv=$tree/drivers/gpu/drm/drm_drv.c
 drm_file=$tree/drivers/gpu/drm/drm_file.c
 vm=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
 vm_gmc=$tree/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc"; do
+userq=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_userq.c
+dm=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+dm_irq=$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+dc=$tree/drivers/gpu/drm/amd/display/dc/core/dc.c
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" <<'PY'
 from pathlib import Path
 import sys
 
-drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc = \
+drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc = \
     (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
@@ -112,6 +116,50 @@ assert "dma_fence_wait(vm->last_unlocked, false);" in vm
 assert "dma_fence_wait(vm->last_tlb_flush, false);" in vm
 assert "gmc_v7_0_set_prt" in vm_gmc and "RREG32(mmVM_PRT_CNTL)" in vm_gmc
 
+# The new upstream unplug proposal addresses AMDGPU user queues. Verify that
+# this qualified CHIP_VERDE source has no SI user-queue engines registered.
+assert "userq_funcs[" not in si
+mask_start = userq.index("u32 amdgpu_userq_get_supported_ip_mask(")
+mask_end = userq.index("static int amdgpu_userq_buffer_va_list_add", mask_start)
+mask_fn = userq[mask_start:mask_end]
+assert "if (adev->userq_funcs[i])" in mask_fn
+assert "userq_ip_mask |= (1 << i);" in mask_fn
+
+# A failed GMUX resume marks the device inaccessible before remove. The
+# current hardware-finalization path still performs atomic/DC shutdown without
+# consulting that readiness state; keep this blocker visible until fixed.
+assert "if (adev->mode_info.mode_config_initialized)" in fini
+assert "drm_atomic_helper_shutdown(adev_to_drm(adev));" in fini
+assert "no_hw_access" not in fini[fini.index("if (adev->mode_info.mode_config_initialized)"):]
+dm_commit_start = dm.index("static void amdgpu_dm_atomic_commit_tail(struct drm_atomic_state *state)")
+dm_commit_end = dm.index("static int amdgpu_dm_atomic_setup_commit", dm_commit_start)
+dm_commit = dm[dm_commit_start:dm_commit_end]
+assert "dc_commit_streams" in dm_commit or "amdgpu_dm_commit_streams" in dm_commit
+assert "no_hw_access" not in dm_commit
+
+# The failed-resume removal path also enters display finalization. The current
+# HPD/IRQ fini callbacks call into DC interrupt programming, and atomic shutdown
+# can commit streams. DC destruction has some software-only frees, but its
+# outer path is not a documented no-hardware teardown contract.
+dm_hw_fini_start = dm.index("static int dm_hw_fini(struct amdgpu_ip_block *ip_block)")
+dm_hw_fini_end = dm.index("static void dm_gpureset_toggle_interrupts", dm_hw_fini_start)
+dm_hw_fini = dm[dm_hw_fini_start:dm_hw_fini_end]
+assert "amdgpu_dm_hpd_fini(adev);" in dm_hw_fini
+assert "amdgpu_dm_irq_fini(adev);" in dm_hw_fini
+assert "amdgpu_dm_fini(adev);" in dm_hw_fini
+assert "no_hw_access" not in dm_hw_fini
+hpd_fini_start = dm_irq.index("void amdgpu_dm_hpd_fini(struct amdgpu_device *adev)")
+hpd_fini = function_body(dm_irq, "void amdgpu_dm_hpd_fini(struct amdgpu_device *adev)")
+assert "amdgpu_irq_put(" in hpd_fini
+assert "amdgpu_dm_irq_set(" in hpd_fini
+assert "no_hw_access" not in hpd_fini
+irq_set = function_body(dm_irq, "bool amdgpu_dm_irq_set(struct amdgpu_device *adev,")
+assert "dc_interrupt_set(adev->dm.dc, src, enable)" in irq_set
+dc_destruct = function_body(dc, "static void dc_destruct(struct dc *dc)")
+assert "link_enc_cfg_init(dc, dc->current_state)" in dc_destruct
+
 print("PASS: failed-resume remove ordering, fence completion, and common MMIO quarantine are wired")
+print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
+print("REVIEW BLOCKER: failed GMUX readiness still reaches DRM atomic/DC, HPD, and IRQ shutdown without a no-hardware-access contract")
 print("REVIEW BLOCKER: postclose VM/CSA/seq64 cleanup runs after the release unplug guard and is not synchronized against concurrent KMS/IP finalization")
 PY
