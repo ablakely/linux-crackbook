@@ -115,6 +115,10 @@ quiesce = function_body(irq, "void amdgpu_irq_quiesce(")
 assert quiesce.index("synchronize_irq(") < quiesce.index("cancel_work_sync(&adev->irq.ih1_work)")
 assert quiesce.index("cancel_work_sync(&adev->irq.ih1_work)") < quiesce.index("cancel_work_sync(&adev->irq.ih_soft_work)")
 assert "void amdgpu_irq_quiesce(struct amdgpu_device *adev);" in irq_header
+disable_all = function_body(irq, "void amdgpu_irq_disable_all(")
+assert disable_all.index("amdgpu_device_skip_hw_access(adev)") < disable_all.index("spin_lock_irqsave(")
+assert disable_all.index("return;") < disable_all.index("src->funcs->set(")
+assert "skipping interrupt disable callbacks" in disable_all
 
 for name in ("si_pcie_rreg", "si_pcie_wreg", "si_pciep_rreg", "si_pciep_wreg",
              "si_smc_rreg", "si_smc_wreg", "si_uvd_ctx_rreg", "si_uvd_ctx_wreg"):
@@ -249,7 +253,7 @@ for release in ("encoder->funcs->destroy(encoder)", "drm_connector_put(connector
     assert release in cleanup, release
 
 print("PASS: failed-resume remove ordering, GMUX close/remove serialization, KMS shutdown skip, fence completion, and common MMIO quarantine are wired")
-print("PASS: GMUX access-loss IRQ and IH workers are gated and drained before IP handler teardown")
+print("PASS: GMUX access-loss IRQ/IH work is drained and per-IP interrupt callbacks are skipped before teardown")
 print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
 print("PARTIAL: VM finalization still waits on fences and releases BO/VMID state; patch 0024 orders late closes after fini_hw, but callback execution and fence lifetime remain untested")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
