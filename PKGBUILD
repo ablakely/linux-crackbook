@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=22
+pkgrel=23
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -73,6 +73,7 @@ source=(
   patches/0031-amdgpu-dm-drain-vrr-offload-work.patch
   patches/0032-amdgpu-dm-flush-vrr-before-d3.patch
   patches/0033-amdgpu-dm-irq-handler-lifetime.patch
+  patches/0034-amdgpu-gmux-hpd-work-reference.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -117,6 +118,7 @@ sha256sums=(
   'b4220c1b8e1c98cd99fdf8df7698222062846bc54eac3f8825b75f0e7cbd4503'
   '57454088f2cb7cfcda1b38ef2c78dd8681901fb98408727343f587c67f288999'
   '60b945ad78401768a6ed96c57a046a18c5712978042a28e4d907a6ffdabfa76f'
+  '59d6cdea5e5e3340f6ba4e4b19aa1ab342dc2a944821d22049453697ce5f146e'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')
