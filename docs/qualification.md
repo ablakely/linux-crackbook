@@ -187,6 +187,14 @@ Regression outcomes: `bash -n PKGBUILD scripts/*.sh tests/*.sh`, `scripts/check-
 
 The build log contains non-fatal nested bpftool probe diagnostics (`-Wformat-security` rejected by `-Werror` during feature detection, plus bundled libbpf maybe-uninitialized warnings), nested make jobserver warnings, expected package checks for the absent `/doesnt/exist` modules-install staging path, and Rust header payload `$srcdir`/fakeroot warnings. The top-level build and package command returned success; fresh package verification passed.
 
+## 2026-12-13 follow-up: GPU HDA PM dependency and regression sweep
+
+The exact Linux 6.18.67 PCI fixup and runtime-PM core were reviewed after checking the captured CrackBook device link. The PCI final fixup links same-slot HDA function 1 to display function 0 with `DL_FLAG_STATELESS | DL_FLAG_PM_RUNTIME`; it permits runtime PM on the consumer. The PM core obtains the linked supplier reference before the consumer resume callback and releases it after consumer suspend. This confirms the existing GPU supplier/audio consumer relationship and argues against adding a duplicate AMDGPU-specific link. It does not qualify HDA stream-reference lifetime or powered-off audio use. The added `tests/test-gpu-hda-runtime-link.sh` checks the production PCI fixup and PM-core supplier sequence.
+
+The applicable shell/source suite passed on 2026-12-13: shell syntax, static guards, display collector bounds, GRUB entries, PCI numeric identities, switcheroo domain, GPU-HDA PM link, applesmc synthetic fixtures, open/internal-client/system-sleep/remove gates, AMD Display Core status mapping, suspend blockers and rollback, ordered patch audit, refresh manifest, staged recovery coexistence, ACPI inspection using pinned iASL, and every source-manifest checksum. The two `REVIEW BLOCKER` messages from the removal regression are expected and remain unresolved: the GMUX-unready remove path can enter atomic/DC/HPD/IRQ teardown, and postclose VM/CSA/seq64 cleanup can overlap KMS/IP finalization.
+
+No kernel source patch changed, so no full kernel build or package rebuild was started. Pkgrel 6 remains the latest fully compiled and package-inspected candidate; pkgrel 9 remains focused-object compiled only. Revision-6 package archives are present in `packages/` and their hashes match the records above. The revision-2 package/module recovery inputs remain absent from the THICCpad home search; the real recovery package is still unavailable. Free space was 78 GiB after the regression run; no compilation temperatures apply to this source/test-only work.
+
 Package SHA-256:
 
 ```text
