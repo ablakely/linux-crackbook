@@ -6,6 +6,7 @@ pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
 "$root/tests/test-detached-signature.sh"
 grep -Fq 'vupdate_workqueue' "$root/patches/0031-amdgpu-dm-drain-vrr-offload-work.patch"
+grep -Fq 'flush_workqueue(dm->vupdate_workqueue)' "$root/patches/0032-amdgpu-dm-flush-vrr-before-d3.patch"
 grep -Fq 'static bool force_igd;' "$gmux"
 grep -Fq 'module_param(force_igd, bool, 0444);' "$gmux"
 grep -Fq 'DMI_SYS_VENDOR, "Apple Inc."' "$gmux"
@@ -82,7 +83,8 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	"$root/tests/test-gmux-dm-work-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-dm-async-work-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-idle-work-drain.sh" "$root/build/patch-validation"
-	"$root/tests/test-gmux-vrr-work-drain.sh" "$root/build/patch-validation"
+	bash "$root/tests/test-gmux-vrr-work-drain.sh" "$root/build/patch-validation"
+	bash "$root/tests/test-gmux-vrr-suspend-drain.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
