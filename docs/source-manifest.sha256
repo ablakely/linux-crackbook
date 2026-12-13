@@ -32,3 +32,4 @@ c6e873c7474674f3920fb8fffcc51e1d46d239f18d5b3bd2d126a1c6888538b6  patches/0025-a
 c0eec29b7ef4e020005075b0e636d555ca4fd41bd6b7ca9e5c71181a41b29fc4  patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
 097b295f340471ba624f3917cfb75fba7ee4924775f006a6d61c584e17fcba8e  patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
 2c8da2b03e1a78588bac1929aa66b9c88183cdd66cc555631965fee41df73d20  patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
+ad881d6c37d26a3b0045e594f658dbea09d962ae6d0d00c53b6212e61c12e838  patches/0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch
