@@ -42,6 +42,8 @@ grep -Fq 'gmux_client_cleanup_access_test' \
 	"$root/patches/0016-amdgpu-gmux-postclose-access-test.patch"
 grep -Fq 'return ret;' \
 	"$root/patches/0017-amdgpu-gmux-suspend-rollback-error.patch"
+grep -Fq 'fpriv->gmux_runtime_ref = true;' \
+	"$root/patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch"
 grep -Fq 'apple_gmux_register_access_allowed' \
 	"$root/patches/0008-amdgpu-gmux-off-access-guards.patch"
 grep -Fq 'pm_runtime_get_if_active(adev->dev)' \
@@ -53,5 +55,6 @@ grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-g
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
 	"$root/tests/test-gmux-suspend-rollback-error.sh" "$root/build/patch-validation"
+	"$root/tests/test-gmux-open-file-gate.sh" "$root/build/patch-validation"
 fi
 echo 'Static guards, default-disabled parameter, VGA export, and package naming verified.'

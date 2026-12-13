@@ -31,6 +31,7 @@ patches=(
   patches/0015-amdgpu-gmux-postclose-resume-failure.patch
   patches/0016-amdgpu-gmux-postclose-access-test.patch
   patches/0017-amdgpu-gmux-suspend-rollback-error.patch
+  patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
 )
 hash_build_objects() {
 	(
@@ -113,6 +114,7 @@ current="$root/build/completed-build.current"
     tests/test-recovery-package-coexistence.sh \
     tests/test-applesmc-charge-key-helper.sh \
     tests/test-gmux-suspend-rollback-error.sh \
+    tests/test-gmux-open-file-gate.sh \
     dist/linux-6.18.67.tar.xz "${patches[@]}"
   cd "$src"
   sha256sum "${artifacts[@]}" "${patched[@]}"

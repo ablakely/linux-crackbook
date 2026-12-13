@@ -23,6 +23,7 @@ series=(
   patches/0015-amdgpu-gmux-postclose-resume-failure.patch
   patches/0016-amdgpu-gmux-postclose-access-test.patch
   patches/0017-amdgpu-gmux-suspend-rollback-error.patch
+  patches/0018-amdgpu-gmux-open-file-cleanup-gate.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (

@@ -9,6 +9,7 @@ tests/test-grub-entry-generator.sh
 tests/test-pci-vendor-identities.sh
 tests/test-switcheroo-gmux-domain.sh
 tests/test-applesmc-charge-key-helper.sh
+tests/test-gmux-open-file-gate.sh
 IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
 ```
 
@@ -25,10 +26,12 @@ python3 tools/testing/kunit/kunit.py run \
   --summary 'apple-gmux-power-transition.*'
 ```
 
-On 2026-12-13 this QEMU command completed with 13 tests passed; QEMU fell back to TCG because `/dev/kvm` is unavailable on THICCpad. The suite exercises shared transition, identity/topology, PCI restore-order, and access-policy helpers. It does not execute the complete GMUX driver, VGA switcheroo runtime PM callbacks, AMDGPU driver callbacks, actual indexed I/O/GPE, HDA, PRIME, external displays, system sleep, or hardware power transitions. See `runtime-pm-qualification.md` for outstanding integration and physical gates.
+On 2026-12-13 the revision-6 baseline command completed with 13 tests passed; after patch 0018 the updated suite passed 14 tests under QEMU TCG because `/dev/kvm` is unavailable on THICCpad. The suite exercises shared transition, identity/topology, PCI restore-order, and policy helpers. It does not execute the complete GMUX driver, VGA switcheroo runtime PM callbacks, AMDGPU driver callbacks, actual indexed I/O/GPE, HDA, PRIME, external displays, system sleep, or hardware power transitions. See `runtime-pm-qualification.md` for outstanding integration and physical gates.
 
 `test-switcheroo-gmux-domain.sh` is a source-level regression check for the production callback wiring: only the explicit GMUX domain resolves the optional apple-gmux readiness export; generic AMDGPU PX and nouveau use the original resume path. It does not execute the kernel callbacks or qualify hardware.
 
 `test-applesmc-charge-key-helper.sh` runs the read-only SMC discovery helper against synthetic sysfs fixtures and checks decimal index parsing, count and length bounds, exact data length, and BCLM output. It does not exercise the physical SMC or selector races with another process.
 
 `test-gmux-suspend-rollback-error.sh` inspects the cumulative patched production runtime-suspend callback. It ensures the PCI D3hot transition rollback-failure branch remains quarantined and returns an error rather than reporting successful suspension. It is a source regression, not execution of the PM callback or a hardware transition.
+
+`test-gmux-open-file-gate.sh` inspects the actual patched AMDGPU open, runtime-suspend, system-sleep prepare, release, and postclose functions. It requires the PM reference before delayed IB-test work, transfer into each successful per-file context, retention through DRM/AMDGPU cleanup, a file-list suspend guard, and a system-sleep veto while PM users remain. It does not execute callbacks, validate PM-core usage accounting, or cover forced removal/device-loss behavior.

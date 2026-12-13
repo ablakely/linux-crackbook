@@ -24,6 +24,8 @@ ssh aaron@crackbook 'uname -r; pacman -Q linux-crackbook; \
     /boot/initramfs-linux-crackbook.img'
 ```
 
+This development session could not complete that remote read: the local SSH client rejected `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf` for unsafe ownership/permissions, and bypassing global SSH configuration left `crackbook` unresolved. No SSH configuration or CrackBook state was changed. Run the query from a working SSH profile or use CrackBook's reachable address/alias; keep the query read-only.
+
 If the pkgrel-2 archive is present, copy it to THICCpad and require the expected SHA-256 before extraction. If it is absent but CrackBook still has the exact module tree and matching initramfs, retrieve only those read-only inputs. The kernel image installed by this PKGBUILD is `/usr/lib/modules/6.18.67-2-crackbook/vmlinuz`; it is not `/boot/vmlinuz-crackbook-2`. Verify the initramfs path from CrackBook's actual boot entry before copying it. Do not run package installation or modify boot files as part of retrieval.
 
 For a direct read-only transfer to THICCpad (set `THICCPAD_STAGE` to a new local staging directory first), stream the confirmed image, initramfs, and complete module tree:

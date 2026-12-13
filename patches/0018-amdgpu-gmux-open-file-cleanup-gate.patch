@@ -1,0 +1,269 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH] drm/amdgpu: pin GMUX runtime PM to DRM client lifetime
+
+Keep the GMUX-managed Radeon active from each in-progress AMDGPU open through all DRM core and AMDGPU file cleanup. Track these lifetimes explicitly so system sleep can refuse while references are live, including the interval before DRM inserts a file into filelist and after it removes the file. Acquire runtime PM before delayed IB-test work, preserve the eviction-fence/userqueue release wrapper, and fail open/sleep closed. Forced device removal and device-loss teardown still require separate review.
+
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -47,6 +47,12 @@
+ 	return !gmux_runtime_pm || runtime_active;
+ }
+ 
++/* Active clients may need device-backed runtime and close cleanup. */
++static inline int apple_gmux_runtime_pm_busy_gate(bool has_runtime_users)
++{
++	return has_runtime_users ? -EBUSY : 0;
++}
++
+ /*
+  * gmux port offsets. Many of these are not yet used, but may be in the
+  * future, and it's useful to have them documented here anyhow.
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -506,6 +506,8 @@
+ 	struct idr		bo_list_handles;
+ 	struct amdgpu_ctx_mgr	ctx_mgr;
+ 	struct amdgpu_userq_mgr	userq_mgr;
++	/* Held for the lifetime of GMUX-managed DRM file resources. */
++	bool			gmux_runtime_ref;
+ 
+ 	/* Eviction fence infra */
+ 	struct amdgpu_eviction_fence_mgr evf_mgr;
+@@ -987,6 +989,7 @@
+ 	/* Access is restored only after GMUX-on and PCI config validation. */
+ 	bool				gmux_hw_ready;
+ 	bool				gmux_resume_access;
++	atomic_t			gmux_runtime_users;
+ 	bool				have_disp_power_ref;
+ 	bool                            have_atomics_support;
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -4521,6 +4521,7 @@
+ 	u32 max_MBps;
+ 	int tmp;
+ 
++	atomic_set(&adev->gmux_runtime_users, 0);
+ 	adev->shutdown = false;
+ 	adev->flags = flags;
+ 
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2626,6 +2626,20 @@
+ {
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct amdgpu_device *adev = drm_to_adev(drm_dev);
++	int ret;
++
++	/* System sleep can ignore runtime-PM usage refs. Do not suspend GMUX
++	 * while open DRM/operation references can still need powered cleanup.
++	 */
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		ret = apple_gmux_runtime_pm_busy_gate(
++			atomic_read(&adev->gmux_runtime_users) > 0);
++		if (ret) {
++			dev_dbg(dev,
++				"GMUX system sleep refused while runtime-PM users remain\n");
++			return ret;
++		}
++	}
+ 
+ 	/* device maybe not resumed here, return immediately in this case */
+ 	if (adev->in_s4 && adev->in_suspend)
+@@ -2989,6 +3003,17 @@
+ 	    !apple_gmux_runtime_pm_available(
+ 		    pdev, amdgpu_gmux_external_unplugged))
+ 		return -EBUSY;
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		mutex_lock(&drm_dev->filelist_mutex);
++		ret = apple_gmux_runtime_pm_busy_gate(
++			!list_empty(&drm_dev->filelist));
++		mutex_unlock(&drm_dev->filelist_mutex);
++		if (ret) {
++			dev_dbg(dev,
++				"GMUX runtime suspend refused while DRM files remain open\n");
++			return ret;
++		}
++	}
+ 
+ 	ret = amdgpu_runtime_idle_check_display(dev);
+ 	if (ret)
+@@ -3231,23 +3256,6 @@
+ 	return ret;
+ }
+ 
+-static int amdgpu_drm_release(struct inode *inode, struct file *filp)
+-{
+-	struct drm_file *file_priv = filp->private_data;
+-	struct amdgpu_fpriv *fpriv = file_priv->driver_priv;
+-	struct drm_device *dev = file_priv->minor->dev;
+-	int idx;
+-
+-	if (fpriv && drm_dev_enter(dev, &idx)) {
+-		fpriv->evf_mgr.fd_closing = true;
+-		amdgpu_eviction_fence_destroy(&fpriv->evf_mgr);
+-		amdgpu_userq_mgr_fini(&fpriv->userq_mgr);
+-		drm_dev_exit(idx);
+-	}
+-
+-	return drm_release(inode, filp);
+-}
+-
+ long amdgpu_drm_ioctl(struct file *filp,
+ 		      unsigned int cmd, unsigned long arg)
+ {
+@@ -3295,6 +3303,24 @@
+ 	return timeout >= 0 ? 0 : timeout;
+ }
+ 
++static int amdgpu_drm_release(struct inode *inode, struct file *filp)
++{
++	struct drm_file *file_priv = filp->private_data;
++	struct amdgpu_fpriv *fpriv = file_priv->driver_priv;
++	struct drm_device *dev = file_priv->minor->dev;
++	int idx;
++
++	/* GMUX mode's per-file runtime-PM reference is held until postclose. */
++	if (fpriv && drm_dev_enter(dev, &idx)) {
++		fpriv->evf_mgr.fd_closing = true;
++		amdgpu_eviction_fence_destroy(&fpriv->evf_mgr);
++		amdgpu_userq_mgr_fini(&fpriv->userq_mgr);
++		drm_dev_exit(idx);
++	}
++
++	return drm_release(inode, filp);
++}
++
+ static const struct file_operations amdgpu_driver_kms_fops = {
+ 	.owner = THIS_MODULE,
+ 	.open = drm_open,
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
+@@ -1384,12 +1384,12 @@
+ {
+ 	struct amdgpu_device *adev = drm_to_adev(dev);
+ 	struct amdgpu_fpriv *fpriv;
++	bool runtime_ref = false;
++	bool keep_runtime_ref = false;
++	bool gmux_runtime_user = false;
++	bool keep_gmux_runtime_user = false;
+ 	int r, pasid;
+ 
+-	/* Ensure IB tests are run on ring */
+-	flush_delayed_work(&adev->delayed_init_work);
+-
+-
+ 	if (amdgpu_ras_intr_triggered()) {
+ 		DRM_ERROR("RAS Intr triggered, device disabled!!");
+ 		return -EHWPOISON;
+@@ -1397,9 +1397,25 @@
+ 
+ 	file_priv->driver_priv = NULL;
+ 
+-	r = pm_runtime_get_sync(dev->dev);
+-	if (r < 0)
+-		goto pm_put;
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		atomic_inc(&adev->gmux_runtime_users);
++		gmux_runtime_user = true;
++		r = pm_runtime_resume_and_get(dev->dev);
++		if (r < 0) {
++			atomic_dec(&adev->gmux_runtime_users);
++			return r;
++		}
++	} else {
++		r = pm_runtime_get_sync(dev->dev);
++		if (r < 0) {
++			runtime_ref = true;
++			goto pm_put;
++		}
++	}
++	runtime_ref = true;
++
++	/* Ensure IB tests are run on a runtime-active ring. */
++	flush_delayed_work(&adev->delayed_init_work);
+ 
+ 	fpriv = kzalloc(sizeof(*fpriv), GFP_KERNEL);
+ 	if (unlikely(!fpriv)) {
+@@ -1454,6 +1470,11 @@
+ 		goto error_vm;
+ 
+ 	amdgpu_ctx_mgr_init(&fpriv->ctx_mgr, adev);
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++		fpriv->gmux_runtime_ref = true;
++		keep_runtime_ref = true;
++		keep_gmux_runtime_user = true;
++	}
+ 
+ 	file_priv->driver_priv = fpriv;
+ 	goto out_suspend;
+@@ -1468,9 +1489,13 @@
+ 	kfree(fpriv);
+ 
+ out_suspend:
+-	pm_runtime_mark_last_busy(dev->dev);
++	if (gmux_runtime_user && !keep_gmux_runtime_user)
++		atomic_dec(&adev->gmux_runtime_users);
++	if (runtime_ref && !keep_runtime_ref)
++		pm_runtime_mark_last_busy(dev->dev);
+ pm_put:
+-	pm_runtime_put_autosuspend(dev->dev);
++	if (runtime_ref && !keep_runtime_ref)
++		pm_runtime_put_autosuspend(dev->dev);
+ 
+ 	return r;
+ }
+@@ -1494,19 +1519,13 @@
+ 	int handle;
+ 	bool runtime_ref = false;
+ 	bool hw_access_allowed = true;
+-	int r;
+ 
+ 	if (!fpriv)
+ 		return;
+ 
+ 	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
+-		r = pm_runtime_resume_and_get(dev->dev);
+-		if (r < 0)
+-			dev_err(adev->dev,
+-				"postclose GMUX resume failed (%d); skipping media close jobs\n",
+-				r);
+-		else
+-			runtime_ref = true;
++		/* The open callback holds this reference until all close cleanup ends. */
++		runtime_ref = fpriv->gmux_runtime_ref;
+ 		hw_access_allowed = apple_gmux_client_cleanup_access_allowed(
+ 			true, runtime_ref, adev->no_hw_access,
+ 			READ_ONCE(adev->gmux_hw_ready));
+@@ -1555,6 +1574,8 @@
+ 	file_priv->driver_priv = NULL;
+ 
+ 	if (runtime_ref) {
++		if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++			atomic_dec(&adev->gmux_runtime_users);
+ 		pm_runtime_mark_last_busy(dev->dev);
+ 		pm_runtime_put_autosuspend(dev->dev);
+ 	}
+--- a/lib/kunit/apple-gmux-power-test.c
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -361,6 +361,12 @@
+ 	KUNIT_EXPECT_FALSE(test, apple_gmux_runtime_topology_matches(NULL));
+ }
+ 
++static void gmux_runtime_pm_busy_gate_test(struct kunit *test)
++{
++	KUNIT_EXPECT_EQ(test, -EBUSY, apple_gmux_runtime_pm_busy_gate(true));
++	KUNIT_EXPECT_EQ(test, 0, apple_gmux_runtime_pm_busy_gate(false));
++}
++
+ static void gmux_power_idempotence_and_unknown_test(struct kunit *test)
+ {
+ 	struct gmux_power_fake fake = {};
+@@ -472,6 +478,7 @@
+ 	KUNIT_CASE(gmux_client_cleanup_access_test),
+ 	KUNIT_CASE(gmux_hardware_identity_test),
+ 	KUNIT_CASE(gmux_runtime_topology_test),
++	KUNIT_CASE(gmux_runtime_pm_busy_gate_test),
+ 	KUNIT_CASE(gmux_power_success_test),
+ 	KUNIT_CASE(gmux_power_observed_on_test),
+ 	KUNIT_CASE(gmux_power_idempotence_and_unknown_test),
