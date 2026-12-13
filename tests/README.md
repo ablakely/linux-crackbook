@@ -16,10 +16,12 @@ tests/test-gmux-internal-client-gate.sh
 tests/test-gmux-system-sleep-gate.sh
 tests/test-amd-dc-status-mapping.sh
 tests/test-gmux-suspend-static-blockers.sh
+tests/test-gmux-vrr-work-drain.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
 tests/test-detached-signature.sh
-IASL=/path/to/iasl tests/test-acpi-pr3-script.sh
+bash tests/test-promotion-record.sh
+IASL=/path/to/iasl bash tests/test-acpi-pr3-script.sh
 ```
 
 `scripts/collect-display-wake-diagnostics.sh LABEL [OUTPUT_DIRECTORY]` is a read-only owner-run collector for the revision-2 display-wake investigation. It records PCI/DRM state and bounded journal, debugfs, Xorg, and `xrandr` output when run from the desktop. External queries have timeouts; journal capture is limited to 2,000 lines in the last ten minutes, and each DRM atomic-state file to 1 MiB. It has not been run against CrackBook from THICCpad.
@@ -62,7 +64,7 @@ The same test verifies patch 0025 guards each top-level/deferred IH consumer and
 
 `test-gmux-suspend-static-blockers.sh` checks the pinned config/source path from AMDGPU probe through the configured fbdev DRM client's persistent internal-list membership, plus the current connector-connected and AMDGPU runtime-PM policy gates. It records a source-derived expectation that this configuration will remain runtime-busy; it does not execute the callbacks or confirm actual CrackBook runtime behavior.
 
-`test-patch-series-audit.sh` covers ordered application, already-present changes, and conflicts. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. `test-detached-signature.sh` checks verifier status parsing with a mocked `gpgv` protocol fixture; it does not perform cryptographic verification. At use time the production helper invokes real `gpgv` on private snapshots of the supplied files. The signer and keyring digest still require independent trust establishment. These tests do not fetch source, evaluate dynamic PKGBUILD shell logic, sign packages, or test a live repository transaction.
+`test-patch-series-audit.sh` covers ordered patch application, already-present upstream changes, and conflicting drift. `test-refresh-manifest.sh` uses a temporary Git packaging checkout and synthetic kernel source archive to test immutable commit/hash recording, package/source version matching, and fail-closed source/config digest mismatches. `test-detached-signature.sh` checks verifier status parsing with a mocked `gpgv` protocol fixture; it does not perform cryptographic verification. At use time the production helper invokes real `gpgv` on private snapshots of the supplied files. The signer and keyring digest still require independent trust establishment. These tests do not fetch source, evaluate dynamic PKGBUILD shell logic, sign packages, or test a live repository transaction.
 
 `test-promotion-record.sh` verifies candidate metadata, rejects stable promotion without a distinct recovery artifact, and detects changed package bytes and path traversal. It exercises local record validation only; it does not sign repository metadata, prove qualification claims, or test pacman promotion.
 
@@ -71,3 +73,5 @@ test-gmux-dm-work-guard.sh statically checks that queued Display Core idle/vblan
 `test-gmux-dm-async-work-guard.sh` statically checks readiness tests before queued VRR, DMUB, HPD RX and HDMI debounce hardware-facing work and verifies retained work/reference cleanup. It does not execute callbacks or serialize a transition racing a worker already inside Display Core.
 
 `test-gmux-idle-work-drain.sh` checks vblank-producer shutdown, idle worker disable/flush order, `READ_ONCE`/`WRITE_ONCE` state access, and that the work container is freed only after flush. It is static ordering coverage, not concurrent callback execution.
+
+`test-gmux-vrr-work-drain.sh` checks that VMIN/VRR work uses a per-device queue, retains/releases its stream safely, and drains after IRQ producer removal but before DRM/DC/lock teardown on both normal remove and initialization failure. It is production-source ordering coverage; it does not execute concurrent callbacks or serialize an active worker against a runtime power transition.

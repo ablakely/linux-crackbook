@@ -1,0 +1,88 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 31/31] drm/amd/display: drain VRR offload work before teardown
+
+VMIN/VRR updates are allocated dynamically and currently run on global
+system_wq. Their callback retains a DC stream, locks dc_lock, and may touch
+Display Core, but DM teardown does not drain this work before destroying
+connectors, DC state, and dc_lock. Use a per-device queue that preserves
+normal-priority scheduling. Drain after unregistering IRQ producers and
+before Display Core teardown. Unregister IRQ callbacks on init unwind and
+release retained resources
+when the optional queue is unavailable.
+
+This fixes finalization lifetime ordering; it does not serialize an active
+callback against an independent runtime power transition.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -573,7 +573,13 @@
+ 	offload_work->stream = stream;
+ 	offload_work->adjust = adjust_copy;
+ 
+-	queue_work(system_wq, &offload_work->work);
++	if (adev->dm.vupdate_workqueue) {
++		queue_work(adev->dm.vupdate_workqueue, &offload_work->work);
++	} else {
++		dc_stream_release(stream);
++		kfree(adjust_copy);
++		kfree(offload_work);
++	}
+ }
+ 
+ /**
+@@ -2184,6 +2190,14 @@
+ 			drm_err(adev_to_drm(adev), "failed to initialize vblank_workqueue.\n");
+ 	}
+ 
++	if (adev->dm.dc->caps.max_links > 0) {
++		adev->dm.vupdate_workqueue =
++			alloc_workqueue("dm_vupdate", WQ_UNBOUND, 0);
++		if (!adev->dm.vupdate_workqueue)
++			drm_warn(adev_to_drm(adev),
++				 "VRR timing updates unavailable: workqueue allocation failed\n");
++	}
++
+ 	if (adev->dm.dc->caps.ips_support &&
+ 	    adev->dm.dc->config.disable_ips != DMUB_IPS_DISABLE_ALL)
+ 		adev->dm.idle_workqueue = idle_create_workqueue(adev);
+@@ -2275,6 +2289,7 @@
+ 
+ 	return 0;
+ error:
++	amdgpu_dm_irq_fini(adev);
+ 	amdgpu_dm_fini(adev);
+ 
+ 	return -EINVAL;
+@@ -2293,6 +2308,14 @@
+ {
+ 	int i;
+ 
++	/* amdgpu_dm_irq_fini() has unregistered the work producers. Drain the
++	 * per-device VRR work before connector, stream, DC, or lock teardown.
++	 */
++	if (adev->dm.vupdate_workqueue) {
++		destroy_workqueue(adev->dm.vupdate_workqueue);
++		adev->dm.vupdate_workqueue = NULL;
++	}
++
+ 	if (adev->dm.vblank_control_workqueue) {
+ 		destroy_workqueue(adev->dm.vblank_control_workqueue);
+ 		adev->dm.vblank_control_workqueue = NULL;
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.h
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.h
+@@ -572,6 +572,13 @@
+ 	struct workqueue_struct *vblank_control_workqueue;
+ 
+ 	/**
++	 * @vupdate_workqueue:
++	 *
++	 * Deferred VRR timing updates, drained before DC teardown.
++	 */
++	struct workqueue_struct *vupdate_workqueue;
++
++	/**
+ 	 * @idle_workqueue:
+ 	 *
+ 	 * Periodic work for idle events.
