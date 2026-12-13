@@ -25,6 +25,26 @@ The current patch series is an experimental, default-disabled kernel implementat
 
 The GRUB generator regression suite covers argument newline/CR rejection, valid UUID path-traversal rejection, conflicting runtime PM flags, fixed boot overrides, and preservation of ordinary additive kernel arguments. The ACPI script regression suite checks missing inputs, malformed tables, PEG0 matching, and `_PR3` nameseg detection. These are tooling checks, not driver tests.
 
+## Runtime-PM evidence classification
+
+| Production path | Direct production-path test | Helper/synthetic test | Static review/check | Physical qualification |
+| --- | --- | --- | --- | --- |
+| Indexed GMUX read/write, GPE completion, timeout and rollback | None | KUnit helper tests only | Source and patch review; cumulative patch tests | Not tested |
+| Exact model/board/PCI/GMUX eligibility | None against live devices | KUnit policy helper and numeric identity fixtures | Static guard scripts | Not tested with runtime PM |
+| VGA switcheroo GMUX PM domain and callbacks | None | None | `test-switcheroo-gmux-domain.sh` checks callback wiring | Not tested |
+| AMDGPU runtime suspend/resume and no-MMIO-before-restore | None | Shared access/ordering helper KUnit only | Static callback audit; focused `amdgpu_drv.o` compile | Not tested |
+| PCI D0/config/BAR/command/bus-master restore and PM error bookkeeping | None | KUnit checks helper ordering | Source audit; no injected PCI callback failure | Not tested |
+| DRM user-file open, ioctl, release, postclose, VM/CSA/seq64 cleanup | None | None | `test-gmux-open-file-gate.sh`; failed-resume source audit | Runtime PM and forced removal not tested |
+| DRM internal/fbdev client suspend exclusion | None | None | `test-gmux-internal-client-gate.sh` | Not tested; persistent client may prevent suspend |
+| AMDGPU system suspend/freeze/poweroff and late-open veto | None | None | `test-gmux-system-sleep-gate.sh` | Not tested |
+| Failed resume/removal, unplugged fence completion and Verde MMIO guard | None | None | `test-gmux-remove-device-loss.sh`; focused source review | Not tested; race/resource teardown semantics remain open |
+| HDA supplier/consumer and HDMI/DP audio | None | None | PCI device-link source/evidence review | Ordinary audio PM observed; audio while GMUX runtime suspended not tested |
+| PRIME renderer wake and context release | None | None | Mesa/DRM lifetime review | Revision-2 PRIME works with Radeon active; PRIME wake from suspended state not tested |
+| External connector, HPD/AUX and wake | None | None | Indexed GPE and fixed-route source review | Revision-2 HDMI output steady-state works; runtime-suspended hotplug not tested |
+| System sleep with Radeon active/runtime-suspended | None | None | PM callback audit | Not tested in experimental mode |
+
+“Static review/check” includes source substring/wiring regressions and is not execution of the listed production callbacks. The QEMU KUnit suite executes only the shared helper code; it does not promote those callback rows to directly tested. Physical revision-2 display and PRIME results are recorded separately and do not qualify runtime PM.
+
 ## Independent Radeon display sleep/wake issue (not runtime PM)
 
 | Evidence/check | Coverage | Result / limit |

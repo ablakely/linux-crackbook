@@ -55,7 +55,7 @@ Reviewed call sites in the pinned tree:
 - AMDGPU DM atomic validation and stream construction in `amdgpu_dm/amdgpu_dm.c`.
 - DCE resource implementations and `dc_status_to_str()`.
 
-The relevant upstream review search found generic AMDGPU Display Core work, but no verified fix matching this MacBookPro11,5/Verde/Reverse PRIME wake symptom. A separate reported Tonga HDMI wake regression has similar user-visible behavior, but different ASIC, kernel, and reported EDID/atomic symptoms; it is an analogy, not evidence of a common cause or applicable fix. Any patch candidate must be traced to an immutable upstream commit and tested against this exact 6.18.67 source before inclusion.
+The relevant upstream review search found generic AMDGPU Display Core work, but no verified fix matching this MacBookPro11,5/Verde/Reverse PRIME wake symptom. A separate 2026 AMD-GFX thread reports a Tonga HDMI display reinitialization failure on DPMS/suspend wake under X11, with a connected phantom DVI connector and workarounds disabling that output or DPMS. The reporter's later analysis points to connector/CRTC state reconstruction; the thread does not establish an applicable kernel fix. It is unusually relevant as a symptom/topology analogy, but has a different ASIC, kernel range, and logged failure. See the [March 30 AMD-GFX follow-up](https://www.mail-archive.com/dri-devel%40lists.freedesktop.org/msg597905.html). The linked [freedesktop issue 5123](https://gitlab.freedesktop.org/drm/amd/-/work_items/5123) is access-restricted from this research environment, so its current maintainer status could not be verified. Any patch candidate must be traced to an immutable upstream commit and tested against this exact 6.18.67 source before inclusion.
 
 ## Next useful evidence
 
