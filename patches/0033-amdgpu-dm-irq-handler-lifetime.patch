@@ -1,0 +1,204 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 33/33] drm/amd/display: serialize DM IRQ handler lifetime
+
+Backport the reviewed upstream fix for concurrent DM IRQ table traversal,
+low-context work cancellation, and suspend-time HPD quiescing. The handler
+the table lock serializes scheduling with unregister and finalization. Low-
+context work is canceled before freeing handler storage. Finalization
+detaches
+handlers under the lock, cancels work outside it, then frees both classes.
+
+This is based on upstream commit
+0d6453fd6e17aa091da6ca24ce8b1a6dbc94b7ad by Geoffrey McRae, Reviewed-by Leo
+Li, committed by Alex Deucher. The upstream amdgpu_dm.c call-site move is
+not backported. Patch 0031 already calls IRQ fini on initialization unwind
+and before normal DM fini, preserving the required order without duplicate
+finalization.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+@@ -182,6 +182,9 @@
+ 		return NULL;
+ 	}
+ 
++	if (int_params->int_context == INTERRUPT_LOW_IRQ_CONTEXT)
++		cancel_work_sync(&handler->work);
++
+ 	kfree(handler);
+ 
+ 	DRM_DEBUG_KMS(
+@@ -191,55 +194,6 @@
+ 	return hnd_list;
+ }
+ 
+-/**
+- * unregister_all_irq_handlers() - Cleans up handlers from the DM IRQ table
+- * @adev: The base driver device containing the DM device
+- *
+- * Go through low and high context IRQ tables and deallocate handlers.
+- */
+-static void unregister_all_irq_handlers(struct amdgpu_device *adev)
+-{
+-	struct list_head *hnd_list_low;
+-	struct list_head *hnd_list_high;
+-	struct list_head *entry, *tmp;
+-	struct amdgpu_dm_irq_handler_data *handler;
+-	unsigned long irq_table_flags;
+-	int i;
+-
+-	DM_IRQ_TABLE_LOCK(adev, irq_table_flags);
+-
+-	for (i = 0; i < DAL_IRQ_SOURCES_NUMBER; i++) {
+-		hnd_list_low = &adev->dm.irq_handler_list_low_tab[i];
+-		hnd_list_high = &adev->dm.irq_handler_list_high_tab[i];
+-
+-		list_for_each_safe(entry, tmp, hnd_list_low) {
+-
+-			handler = list_entry(entry, struct amdgpu_dm_irq_handler_data,
+-					     list);
+-
+-			if (handler == NULL || handler->handler == NULL)
+-				continue;
+-
+-			list_del(&handler->list);
+-			kfree(handler);
+-		}
+-
+-		list_for_each_safe(entry, tmp, hnd_list_high) {
+-
+-			handler = list_entry(entry, struct amdgpu_dm_irq_handler_data,
+-					     list);
+-
+-			if (handler == NULL || handler->handler == NULL)
+-				continue;
+-
+-			list_del(&handler->list);
+-			kfree(handler);
+-		}
+-	}
+-
+-	DM_IRQ_TABLE_UNLOCK(adev, irq_table_flags);
+-}
+-
+ static bool
+ validate_irq_registration_params(struct dc_interrupt_params *int_params,
+ 				 void (*ih)(void *))
+@@ -444,44 +398,54 @@
+  * amdgpu_dm_irq_fini() - Tear down DM IRQ management
+  * @adev: The base driver device containing the DM device
+  *
+- * Flush all work within the low context IRQ table.
++ * Detach all handlers under the table lock, cancel low-context work, and
++ * deallocate handler data after no IRQ path can find it.
+  */
+ void amdgpu_dm_irq_fini(struct amdgpu_device *adev)
+ {
+ 	int src;
+-	struct list_head *lh;
++	LIST_HEAD(low_handlers);
++	LIST_HEAD(high_handlers);
+ 	struct list_head *entry, *tmp;
+ 	struct amdgpu_dm_irq_handler_data *handler;
+ 	unsigned long irq_table_flags;
+ 
+ 	DRM_DEBUG_KMS("DM_IRQ: releasing resources.\n");
++
+ 	for (src = 0; src < DAL_IRQ_SOURCES_NUMBER; src++) {
+ 		DM_IRQ_TABLE_LOCK(adev, irq_table_flags);
+-		/* The handler was removed from the table,
+-		 * it means it is safe to flush all the 'work'
+-		 * (because no code can schedule a new one).
+-		 */
+-		lh = &adev->dm.irq_handler_list_low_tab[src];
++		list_splice_init(&adev->dm.irq_handler_list_low_tab[src],
++				 &low_handlers);
++		list_splice_init(&adev->dm.irq_handler_list_high_tab[src],
++				 &high_handlers);
+ 		DM_IRQ_TABLE_UNLOCK(adev, irq_table_flags);
+ 
+-		if (!list_empty(lh)) {
+-			list_for_each_safe(entry, tmp, lh) {
+-				handler = list_entry(
+-					entry,
+-					struct amdgpu_dm_irq_handler_data,
+-					list);
+-				flush_work(&handler->work);
+-			}
++		list_for_each_safe(entry, tmp, &low_handlers) {
++			handler = list_entry(entry,
++					     struct amdgpu_dm_irq_handler_data,
++					     list);
++			cancel_work_sync(&handler->work);
+ 		}
+ 	}
+-	/* Deallocate handlers from the table. */
+-	unregister_all_irq_handlers(adev);
++
++	list_for_each_safe(entry, tmp, &low_handlers) {
++		handler = list_entry(entry,
++				     struct amdgpu_dm_irq_handler_data, list);
++		list_del(&handler->list);
++		kfree(handler);
++	}
++
++	list_for_each_safe(entry, tmp, &high_handlers) {
++		handler = list_entry(entry,
++				     struct amdgpu_dm_irq_handler_data, list);
++		list_del(&handler->list);
++		kfree(handler);
++	}
+ }
+ 
+ void amdgpu_dm_irq_suspend(struct amdgpu_device *adev)
+ {
+ 	int src;
+-	struct list_head *hnd_list_h;
+ 	struct list_head *hnd_list_l;
+ 	unsigned long irq_table_flags;
+ 	struct list_head *entry, *tmp;
+@@ -497,9 +461,7 @@
+ 	 */
+ 	for (src = DC_IRQ_SOURCE_HPD1; src <= DC_IRQ_SOURCE_HPD6RX; src++) {
+ 		hnd_list_l = &adev->dm.irq_handler_list_low_tab[src];
+-		hnd_list_h = &adev->dm.irq_handler_list_high_tab[src];
+-		if (!list_empty(hnd_list_l) || !list_empty(hnd_list_h))
+-			amdgpu_dm_irq_set(adev, src, false);
++		amdgpu_dm_irq_set(adev, src, false);
+ 
+ 		DM_IRQ_TABLE_UNLOCK(adev, irq_table_flags);
+ 
+@@ -573,9 +535,12 @@
+ 	struct  list_head *handler_list = &adev->dm.irq_handler_list_low_tab[irq_source];
+ 	struct  amdgpu_dm_irq_handler_data *handler_data;
+ 	bool    work_queued = false;
++	unsigned long irq_table_flags;
++
++	DM_IRQ_TABLE_LOCK(adev, irq_table_flags);
+ 
+ 	if (list_empty(handler_list))
+-		return;
++		goto out_unlock;
+ 
+ 	list_for_each_entry(handler_data, handler_list, list) {
+ 		if (queue_work(system_highpri_wq, &handler_data->work)) {
+@@ -593,7 +558,7 @@
+ 		handler_data_add = kzalloc(sizeof(*handler_data), GFP_ATOMIC);
+ 		if (!handler_data_add) {
+ 			DRM_ERROR("DM_IRQ: failed to allocate irq handler!\n");
+-			return;
++			goto out_unlock;
+ 		}
+ 
+ 		/*copy new amdgpu_dm_irq_handler_data members from handler_data*/
+@@ -615,6 +580,9 @@
+ 				  "from display for IRQ source %d\n",
+ 				  irq_source);
+ 	}
++
++out_unlock:
++	DM_IRQ_TABLE_UNLOCK(adev, irq_table_flags);
+ }
+ 
+ /*
