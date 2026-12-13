@@ -93,7 +93,7 @@ if [[ $mode == record-resume || $mode == verify-resume ]]; then
     cd "$root"
     sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
       scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh \
-      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh \
+      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh \
       dist/linux-6.18.67.tar.xz "${patches[@]}"
     cd "$src"
     sha256sum "${resume_artifacts[@]}" "${patched[@]}"
