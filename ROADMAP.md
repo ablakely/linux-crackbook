@@ -89,7 +89,7 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 - Automated Arch LTS kernel maintenance and source refresh qualification.
 - Signed stable and candidate package repositories.
 - FaceTime HD camera integration research and driver qualification. The Nov 2026 in-tree submission is unmerged and the existing driver maintainer objected to its submission/firmware completeness; monitor accepted upstream work and keep extracted Apple firmware out of this repository. See `docs/upstream-references.md`.
-- Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
+- Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. The current standard-interface audit is in `docs/kernel-capability-interfaces.md`; a stable eligibility/state ABI remains open. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
 - Qualify external display hotplug and system suspend/resume with both GPUs available.
 - Investigate SMC battery charge-limit capability after stable power-management qualification.
 
