@@ -38,3 +38,5 @@ Arch's three downstream patches are retrieved unchanged from packaging commit `9
 28. 0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch makes queued DC idle/vblank workers skip register-facing work after GMUX access loss while retaining stream/work cleanup. It does not serialize access loss against work already executing.
 
 29. 0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch gates queued VRR, DMUB, HPD RX and HDMI debounce workers after access loss while retaining their software cleanup; it does not serialize an in-flight worker.
+
+30. 0030-amdgpu-dm-flush-pending-idle-work.patch disables and flushes the idle worker unconditionally after its producer queue is drained, preventing pending work from racing with work-state free.
