@@ -1,6 +1,6 @@
 # Additive install and recovery procedure (not executed)
 
-The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Revision 3 runtime PM remains experimental and unqualified; pkgrel 4 source is in development. The commands below are preparation for a separately authorized installation; this repository has not executed them.
+The physically qualified graphics baseline is revision 2 (`6.18.67-2-crackbook`). It qualified Intel hybrid output and PRIME; it did not qualify runtime PM. Keep that exact kernel, initramfs, and module tree, as well as stock Arch LTS, independently bootable. Pkgrel 4 is software-qualified but uninstalled; pkgrel 5 source work addresses a newly found generic switcheroo regression. The commands below are preparation for separately authorized installation; this repository has not executed them.
 
 ## Preserve revision 2 before a package upgrade
 
@@ -21,7 +21,7 @@ Use the actual qualified revision-2 paths if they differ. Preserve the matching 
 
 ## Prepare candidate entries
 
-Create a distinct initramfs for the exact candidate release (pkgrel 4 is under development); do not overwrite either revision 2 or stock initramfs. Include `apple_gmux`, then `i915`, then `amdgpu` in the initramfs module list so GMUX routing is available before GPU probe. Confirm the generated image contains these modules and matches the candidate release. Do not rely on paths from this example until the installed package content has been inspected.
+Create a distinct initramfs for the exact candidate release; do not overwrite either revision 2 or stock initramfs. Include `apple_gmux`, then `i915`, then `amdgpu` in the initramfs module list so GMUX routing is available before GPU probe. Confirm the generated image contains these modules and matches the candidate release. Do not rely on paths from this example until package content has been inspected.
 
 The output-only generator prints three additive entries: candidate hybrid with GMUX runtime PM disabled, candidate hybrid with GMUX runtime PM enabled under an explicit no-external-display/audio assertion, and a Radeon fallback entry with GMUX runtime PM disabled. Never choose the experimental entry if an HDMI/Thunderbolt display or associated audio is connected or may be hotplugged during that boot. Example invocation (replace UUID and GRUB-visible paths with values verified on CrackBook):
 

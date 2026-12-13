@@ -112,3 +112,34 @@ edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76  patches/0010-a
 
 This result is software build and package qualification only. Pkgrel 4 was not installed, booted, or activated. GMUX route eligibility, external display/audio cases, physical power transitions, PRIME wake under runtime PM, system sleep, and thermal/battery effects remain unqualified on CrackBook. Preserve the physically qualified pkgrel-2 hybrid kernel and stock LTS recovery; no recovery-package installation has been performed.
 
+# Pkgrel-5 software build and package record — 2026-12-12
+
+Candidate: Linux `6.18.67-5-crackbook`, Arch packaging revision `pkgrel=5`. The build ran on THICCpad with `JOBS=8 scripts/build-packages.sh`. Kernel image, configured modules, kernel package, and headers package completed. No package was installed. Sampled package temperature peaked at 79°C, below the owner's 90°C concurrency reduction threshold. Disk space remained tight (about 15–17 GB free during the run); compilation and package generation completed without filling the filesystem.
+
+The resume fingerprint matched before makepkg reused the prepared tree. After the build, cumulative patch application and source comparison passed: all 24 patched files in the actual compiled tree matched the independently prepared cumulative tree. A completed-build fingerprint was recorded and reverified. Fresh package extraction/inspection passed for package identity, release isolation (`6.18.67-5-crackbook`), kernel image, `apple_gmux.force_igd`, `amdgpu.gmux_runpm`, headers tooling, and package path coexistence with the installed stock `linux-lts` packages. The recovery fixture then passed a staged pacman transaction that installed revision 2, upgraded the primary package to revision 5 alongside the separate recovery package, removed the primary package, and confirmed revision-2 image/module files remained under the recovery package's own file list.
+
+Generated package SHA-256:
+
+```text
+079c13ae0866183d0fe6ee0ba7210563ee762815be075b78a42c4db28a149504  linux-crackbook-6.18.67-5-x86_64.pkg.tar.zst
+b63e94c82e08c9c402e37152c6809ca6deefd63f2029a5ed5eff19f73c479247  linux-crackbook-headers-6.18.67-5-x86_64.pkg.tar.zst
+```
+
+Completed-build fingerprint SHA-256 after qualification-tool inputs were included:
+
+```text
+20808411f42a19c84763b10567ae58b0c49b6f087ab21cd144fc216d3c94068c  completed-build.sha256
+```
+
+Pkgrel-5 switcheroo patch SHA-256:
+
+```text
+5300e81d075f0b0eb6c42d2cee31a8b34ddfdce3f7457eb765d3c15f78c91fa2  patches/0014-vga-switcheroo-gmux-only-readiness.patch
+```
+
+Regression outcomes: `scripts/check-static.sh`, GRUB generator regression, numeric PCI identity regression, switcheroo GMUX-domain source regression, ACPI inspection regression using the isolated iASL under `build/acpica-review/root/usr/bin/`, cumulative source validation during the build, post-build 24-file comparison, package inspection, completed fingerprint verification, and synthetic recovery-package coexistence all passed. The ACPI test did not use or install a host package. The standalone UML KUnit run is not claimed for pkgrel 5; the known helper-level suite passed on the earlier pkgrel-3 checkpoint, while full production callback coverage remains outstanding. Shell syntax validation passed for the changed recovery test; the full repository syntax sweep is rerun at this checkpoint.
+
+The build log contains non-fatal Arch/toolchain warnings: makepkg reported the headers payload contains `$srcdir` references in Rust metadata, and fakeroot emitted `payload not recognized` while packaging those Rust files; makepkg still returned success and the fresh package content checks passed. The optional bpftool feature probe also reports `-Wformat-security` and uninitialized-value compiler warnings in its bundled libbpf sources; these did not fail the kernel, configured module, or package build. The `make -j` jobserver warning for nested bpftool builds also remains. These warnings should be reviewed in future packaging maintenance.
+
+The recovery-package test validates pacman ownership behavior with synthetic revision-2 files only. The real revision-2 kernel image, matching initramfs, and full module tree were not present on THICCpad; no actual recovery package has been built or installed. No pkgrel-5 physical boot or GPU power transition occurred. Revision 2 (`6.18.67-2-crackbook`) and stock Arch LTS remain the only established recovery/boot baselines. Runtime PM, external-display unplugged-policy correctness, PME/hotplug wake, audio dependencies during physical power transitions, PRIME wake under runtime PM, suspend/resume, battery impact, and real recovery bootability remain unqualified.
+

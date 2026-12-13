@@ -29,6 +29,7 @@ series=(
   patches/0011-apple-gmux-initialize-completion-before-notify.patch
   patches/0012-amdgpu-detect-runtime-pm-once.patch
   patches/0013-amdgpu-gmux-suspend-rollback.patch
+  patches/0014-vga-switcheroo-gmux-only-readiness.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u

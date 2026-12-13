@@ -11,5 +11,10 @@ Project patches are intended for the Linux kernel tree and are distributed under
 7. `0007-apple-gmux-kunit-tests.patch` adds tests for shared transition policy, route partial-write/readback rollback, identities/topology, timeout/recovery, and PCI resume order.
 8. `0008-amdgpu-gmux-off-access-guards.patch` adapts selected safety ideas from patches 09–12 of Atharva Tiwari and Andre Eikmeyer's November 2026 proposal: readiness checks for register helpers, runtime references around direct DP AUX access, AC/DC notification deferral while suspended, and no panel power-savings control when an eDP sink is absent. The original authors and thread are cited in `docs/upstream-references.md`; this local adaptation is not represented as their submitted patch.
 9. `0009-apple-gmux-access-guard-tests.patch` tests the same register/AUX/AC event policy helpers called by the implementation. It does not simulate the full AMDGPU or hardware paths.
+10. `0010-amdgpu-gmux-external-route-policy.patch` preserves the Radeon-fixed external route and requires an explicit no-external-display/audio policy before runtime PM can be enabled.
+11. `0011-apple-gmux-initialize-completion-before-notify.patch` closes a GMUX completion/GPE initialization race.
+12. `0012-amdgpu-detect-runtime-pm-once.patch` avoids repeating runtime mode detection after switcheroo registration.
+13. `0013-amdgpu-gmux-suspend-rollback.patch` restores a partially quiesced driver while the GMUX rail remains on.
+14. `0014-vga-switcheroo-gmux-only-readiness.patch` keeps the optional GMUX PCI readiness callback out of ordinary AMDGPU PX and nouveau PM domains. It corrects the switcheroo-wide callback behavior discovered during the complete-tree audit.
 
 Arch's three downstream patches are retrieved unchanged from packaging commit `94fc7f3e6f8cd776601103fbf2e679bb5882c30f` and retain their original text and hashes.

@@ -3,6 +3,12 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mode=${1:?usage: build-fingerprint.sh record|verify [kernel-source-dir]}
 src=${2:-$root/build/linux-crackbook/src/linux-6.18.67}
+src=$(realpath "$src")
+fingerprint_jobs=${FINGERPRINT_JOBS:-8}
+[[ $fingerprint_jobs =~ ^[1-9][0-9]*$ ]] || {
+  echo 'FINGERPRINT_JOBS must be a positive integer' >&2
+  exit 2
+}
 stamp="$root/build/completed-build.sha256"
 patches=(
   0001-add-sysctl-to-allow-disabling-unprivileged-CLONE_NEW.patch
@@ -21,7 +27,18 @@ patches=(
   patches/0011-apple-gmux-initialize-completion-before-notify.patch
   patches/0012-amdgpu-detect-runtime-pm-once.patch
   patches/0013-amdgpu-gmux-suspend-rollback.patch
+  patches/0014-vga-switcheroo-gmux-only-readiness.patch
 )
+hash_build_objects() {
+	(
+		cd "$src"
+		tar --format=posix --sort=name --mtime='@0' --owner=0 --group=0 \
+			--numeric-owner --pax-option=delete=atime,delete=ctime \
+			--null --files-from=<(find . -type f \
+				\( -name '*.o' -o -name '*.a' -o -name '*.ko' -o -name '*.cmd' \) \
+				-print0 | sort -z) -cf -
+	) | sha256sum
+}
 artifacts=(
   .config
   version
@@ -59,8 +76,7 @@ if [[ $mode == record-resume || $mode == verify-resume ]]; then
       scripts/compare-compiled-source.sh dist/linux-6.18.67.tar.xz "${patches[@]}"
     cd "$src"
     sha256sum "${resume_artifacts[@]}" "${patched[@]}"
-    find . -type f \( -name '*.o' -o -name '*.a' -o -name '*.ko' -o -name '*.cmd' \) \
-      -print0 | sort -z | xargs -0 sha256sum
+    hash_build_objects
   } > "$resume_current"
   if [[ $mode == record-resume ]]; then
     mv "$resume_current" "$resume_stamp"
@@ -88,11 +104,15 @@ current="$root/build/completed-build.current"
     scripts/build-packages.sh scripts/build-fingerprint.sh \
     scripts/validate-source.sh scripts/compare-compiled-source.sh \
     scripts/check-static.sh scripts/inspect-packages.sh \
-    tests/test-pci-vendor-identities.sh \
+    scripts/gen-grub-hybrid-entries.sh \
+    tests/test-pci-vendor-identities.sh tests/test-switcheroo-gmux-domain.sh \
+    tests/test-grub-entry-generator.sh tests/test-acpi-pr3-script.sh \
+    tests/test-recovery-package-coexistence.sh \
     dist/linux-6.18.67.tar.xz "${patches[@]}"
   cd "$src"
   sha256sum "${artifacts[@]}" "${patched[@]}"
-  find . -type f -name '*.ko' -print0 | sort -z | xargs -0 sha256sum
+  find . -type f -name '*.ko' -print0 | sort -z | \
+    xargs -0 -r -P "$fingerprint_jobs" -n 64 sha256sum | LC_ALL=C sort
 } > "$current"
 
 case "$mode" in

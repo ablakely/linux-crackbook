@@ -19,6 +19,7 @@ series=(
   patches/0011-apple-gmux-initialize-completion-before-notify.patch
   patches/0012-amdgpu-detect-runtime-pm-once.patch
   patches/0013-amdgpu-gmux-suspend-rollback.patch
+  patches/0014-vga-switcheroo-gmux-only-readiness.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (

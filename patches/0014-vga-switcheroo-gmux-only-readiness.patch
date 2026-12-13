@@ -1,0 +1,141 @@
+From: Linux CrackBook maintainers
+Subject: [PATCH 14/14] drm/vga: scope PCI readiness callback to GMUX domains
+
+Keep ordinary switcheroo runtime resume independent of apple-gmux. Only the
+explicit GMUX PM-domain initializer resolves the GMUX rail and PCI-readiness
+callback; AMDGPU continues to use the generic domain for PX mode.
+
+This avoids making nouveau and non-GMUX AMDGPU runtime resume fail when the
+optional apple-gmux module is absent or when its hardware guard does not apply.
+
+--- a/include/linux/vga_switcheroo.h
++++ b/include/linux/vga_switcheroo.h
+@@ -172,6 +172,8 @@
+ enum vga_switcheroo_state vga_switcheroo_get_client_state(struct pci_dev *dev);
+ 
+ int vga_switcheroo_init_domain_pm_ops(struct device *dev, struct dev_pm_domain *domain);
++int vga_switcheroo_init_domain_pm_ops_gmux(struct device *dev,
++					  struct dev_pm_domain *domain);
+ void vga_switcheroo_fini_domain_pm_ops(struct device *dev);
+ #else
+ 
+--- a/drivers/gpu/vga/vga_switcheroo.c
++++ b/drivers/gpu/vga/vga_switcheroo.c
+@@ -1063,7 +1063,8 @@
+ 	return ret;
+ }
+ 
+-static int vga_switcheroo_runtime_resume(struct device *dev)
++static int vga_switcheroo_runtime_resume_common(struct device *dev,
++						bool gmux_power_control)
+ {
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+ 	int (*gmux_pci_ready)(struct pci_dev *);
+@@ -1074,21 +1075,32 @@
+ 	mutex_unlock(&vgasr_mutex);
+ 	if (ret)
+ 		return ret;
+-	/* Resolve the optional GMUX export dynamically: vga_switcheroo is built
+-	 * in while apple-gmux may be a module. This also holds the module during
+-	 * the readiness callback.
+-	 */
+-	gmux_pci_ready = symbol_get(apple_gmux_runtime_pm_pci_ready);
+-	if (!gmux_pci_ready)
+-		return -ENODEV;
+-	ret = gmux_pci_ready(pdev);
+-	symbol_put(apple_gmux_runtime_pm_pci_ready);
+-	if (ret)
+-		return ret;
++	if (gmux_power_control) {
++		/* Resolve only for GMUX-managed domains. Ordinary PX/Optimus and
++		 * nouveau domains must not depend on the apple-gmux module.
++		 */
++		gmux_pci_ready = symbol_get(apple_gmux_runtime_pm_pci_ready);
++		if (!gmux_pci_ready)
++			return -ENODEV;
++		ret = gmux_pci_ready(pdev);
++		symbol_put(apple_gmux_runtime_pm_pci_ready);
++		if (ret)
++			return ret;
++	}
+ 	pci_resume_bus(pdev->bus);
+ 	return dev->bus->pm->runtime_resume(dev);
+ }
+ 
++static int vga_switcheroo_runtime_resume(struct device *dev)
++{
++	return vga_switcheroo_runtime_resume_common(dev, false);
++}
++
++static int vga_switcheroo_gmux_runtime_resume(struct device *dev)
++{
++	return vga_switcheroo_runtime_resume_common(dev, true);
++}
++
+ /**
+  * vga_switcheroo_init_domain_pm_ops() - helper for driver power control
+  * @dev: vga client device
+@@ -1101,14 +1113,16 @@
+  * by the requisite calls to the handler. It needs only be called on platforms
+  * where the power switch is separate to the device being powered down.
+  */
+-int vga_switcheroo_init_domain_pm_ops(struct device *dev,
+-				      struct dev_pm_domain *domain)
++static int vga_switcheroo_init_domain_pm_ops_common(
++	struct device *dev, struct dev_pm_domain *domain, bool gmux_power_control)
+ {
+ 	/* copy over all the bus versions */
+ 	if (dev->bus && dev->bus->pm) {
+ 		domain->ops = *dev->bus->pm;
+ 		domain->ops.runtime_suspend = vga_switcheroo_runtime_suspend;
+-		domain->ops.runtime_resume = vga_switcheroo_runtime_resume;
++		domain->ops.runtime_resume = gmux_power_control ?
++			vga_switcheroo_gmux_runtime_resume :
++			vga_switcheroo_runtime_resume;
+ 
+ 		dev_pm_domain_set(dev, domain);
+ 		return 0;
+@@ -1116,8 +1130,21 @@
+ 	dev_pm_domain_set(dev, NULL);
+ 	return -EINVAL;
+ }
++
++int vga_switcheroo_init_domain_pm_ops(struct device *dev,
++				      struct dev_pm_domain *domain)
++{
++	return vga_switcheroo_init_domain_pm_ops_common(dev, domain, false);
++}
+ EXPORT_SYMBOL(vga_switcheroo_init_domain_pm_ops);
+ 
++int vga_switcheroo_init_domain_pm_ops_gmux(struct device *dev,
++					   struct dev_pm_domain *domain)
++{
++	return vga_switcheroo_init_domain_pm_ops_common(dev, domain, true);
++}
++EXPORT_SYMBOL(vga_switcheroo_init_domain_pm_ops_gmux);
++
+ void vga_switcheroo_fini_domain_pm_ops(struct device *dev)
+ {
+ 	dev_pm_domain_set(dev, NULL);
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -5006,10 +5006,15 @@
+ 	}
+ 
+ 	if (px || adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
+-		r = adev->vga_switcheroo_registered ?
+-			vga_switcheroo_init_domain_pm_ops(adev->dev,
+-							 &adev->vga_pm_domain) :
+-			-ENODEV;
++		if (!adev->vga_switcheroo_registered) {
++			r = -ENODEV;
++		} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {
++			r = vga_switcheroo_init_domain_pm_ops_gmux(
++				adev->dev, &adev->vga_pm_domain);
++		} else {
++			r = vga_switcheroo_init_domain_pm_ops(
++				adev->dev, &adev->vga_pm_domain);
++		}
+ 		if (!r) {
+ 			adev->vga_switcheroo_pm_domain = true;
+ 		} else if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX) {

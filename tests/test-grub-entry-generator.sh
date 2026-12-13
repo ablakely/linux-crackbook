@@ -38,6 +38,7 @@ fi
 
 unsafe_args_list=($'root=UUID=x\nreboot' $'root=UUID=x\rreboot' \
 	'root=UUID=x amdgpu.runpm=1' 'root=UUID=x nomodeset' \
+	'root=UUID=x amdgpu.runtime_pm=-2' \
 	'root=UUID=x apple_gmux.runpm=1' \
 	'root=UUID=x amdgpu.gmux_runpm=1' \
 	'root=UUID=x amdgpu.gmux_external_unplugged=1' \

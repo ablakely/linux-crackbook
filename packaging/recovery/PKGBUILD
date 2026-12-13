@@ -1,0 +1,46 @@
+# Build this package from a separately preserved revision-2 image, initramfs,
+# and module tree. It is intentionally independent of linux-crackbook upgrades.
+pkgname=linux-crackbook-recovery
+pkgver=6.18.67
+pkgrel=2
+pkgdesc='Immutable last-known-good CrackBook revision 2 boot files'
+arch=('x86_64')
+license=('GPL-2.0-only')
+options=('!strip')
+_kernel_release='6.18.67-2-crackbook'
+
+package() {
+	: "${CRACKBOOK_RECOVERY_ROOT:?Set CRACKBOOK_RECOVERY_ROOT to the verified recovery staging tree}"
+	local input=$CRACKBOOK_RECOVERY_ROOT
+	local modules="$input/usr/lib/modules/$_kernel_release"
+
+	[[ -s "$input/boot/vmlinuz" ]] || {
+		echo "missing revision-2 kernel image: $input/boot/vmlinuz" >&2
+		return 1
+	}
+	[[ -s "$input/boot/initramfs.img" ]] || {
+		echo "missing matching revision-2 initramfs: $input/boot/initramfs.img" >&2
+		return 1
+	}
+	[[ -s "$modules/modules.dep" && -s "$modules/modules.alias" &&
+	   -s "$modules/modules.builtin" ]] || {
+		echo "incomplete revision-2 module metadata: $modules" >&2
+		return 1
+	}
+	[[ -n $(find "$modules" -type f -name '*.ko*' -print -quit) ]] || {
+		echo "revision-2 module tree contains no kernel modules: $modules" >&2
+		return 1
+	}
+
+	install -Dm0644 "$input/boot/vmlinuz" \
+		"$pkgdir/boot/vmlinuz-linux-crackbook-2"
+	install -Dm0644 "$input/boot/initramfs.img" \
+		"$pkgdir/boot/initramfs-linux-crackbook-2.img"
+	install -d "$pkgdir/usr/lib/modules/$_kernel_release"
+	cp -a --no-preserve=ownership "$modules/." \
+		"$pkgdir/usr/lib/modules/$_kernel_release/"
+	# Recovery does not provide development headers; drop dangling links to the
+	# primary package's build/source trees if the source copy contained them.
+	rm -f "$pkgdir/usr/lib/modules/$_kernel_release/build" \
+	      "$pkgdir/usr/lib/modules/$_kernel_release/source"
+}
