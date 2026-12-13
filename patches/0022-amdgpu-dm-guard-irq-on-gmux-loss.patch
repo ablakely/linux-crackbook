@@ -1,0 +1,115 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH] drm/amd: guard DM IRQ callbacks after GMUX access loss
+
+AMD Display Core interrupt set and acknowledge callbacks access registers
+outside the common AMDGPU register wrappers. On a failed GMUX resume or
+uncertain power transition, reject new IRQ dispatch and queued low-context
+callbacks after the existing hardware-access predicate closes the device.
+Propagate failed disable requests instead of claiming that the interrupt
+state was changed. This narrows the IRQ teardown gap; it does not
+serialize callbacks already in flight or replace the atomic/DC audit.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+@@ -117,6 +117,9 @@
+ 	struct amdgpu_dm_irq_handler_data *handler_data =
+ 		container_of(work, struct amdgpu_dm_irq_handler_data, work);
+ 
++	if (amdgpu_device_skip_hw_access(handler_data->dm->adev))
++		return;
++
+ 	handler_data->handler(handler_data->handler_arg);
+ 
+ 	/* Call a DAL subcomponent which registered for interrupt notification
+@@ -641,6 +644,9 @@
+ bool amdgpu_dm_irq_set(struct amdgpu_device *adev, enum dc_irq_source src,
+ 		       bool enable)
+ {
++	if (amdgpu_device_skip_hw_access(adev))
++		return false;
++
+ 	guard(spinlock_irqsave)(&adev->dm.irq_reg_lock);
+ 
+ 	return dc_interrupt_set(adev->dm.dc, src, enable);
+@@ -648,6 +654,9 @@
+ 
+ void amdgpu_dm_irq_ack(struct amdgpu_device *adev, enum dc_irq_source src)
+ {
++	if (amdgpu_device_skip_hw_access(adev))
++		return;
++
+ 	guard(spinlock_irqsave)(&adev->dm.irq_reg_lock);
+ 
+ 	dc_interrupt_ack(adev->dm.dc, src);
+@@ -667,11 +676,14 @@
+ 				 struct amdgpu_iv_entry *entry)
+ {
+ 
+-	enum dc_irq_source src =
+-		dc_interrupt_to_irq_source(
+-			adev->dm.dc,
+-			entry->src_id,
+-			entry->src_data[0]);
++	enum dc_irq_source src;
++
++	if (amdgpu_device_skip_hw_access(adev))
++		return 0;
++
++	src = dc_interrupt_to_irq_source(adev->dm.dc,
++					 entry->src_id,
++					 entry->src_data[0]);
+ 
+ 	amdgpu_dm_irq_ack(adev, src);
+ 
+@@ -711,8 +723,7 @@
+ 	enum dc_irq_source src = amdgpu_dm_hpd_to_dal_irq_source(type);
+ 	bool st = (state == AMDGPU_IRQ_STATE_ENABLE);
+ 
+-	amdgpu_dm_irq_set(adev, src, st);
+-	return 0;
++	return amdgpu_dm_irq_set(adev, src, st) ? 0 : -ENODEV;
+ }
+ 
+ static inline int dm_irq_state(struct amdgpu_device *adev,
+@@ -727,6 +738,9 @@
+ 	struct dc *dc = adev->dm.dc;
+ 	struct amdgpu_crtc *acrtc = adev->mode_info.crtcs[crtc_id];
+ 
++	if (amdgpu_device_skip_hw_access(adev))
++		return -ENODEV;
++
+ 	if (!acrtc) {
+ 		DRM_ERROR(
+ 			"%s: crtc is NULL at id :%d\n",
+@@ -745,8 +759,7 @@
+ 	if (dc && dc->caps.ips_support && dc->idle_optimizations_allowed)
+ 		dc_allow_idle_optimizations(dc, false);
+ 
+-	amdgpu_dm_irq_set(adev, irq_source, st);
+-	return 0;
++	return amdgpu_dm_irq_set(adev, irq_source, st) ? 0 : -ENODEV;
+ }
+ 
+ static int amdgpu_dm_set_pflip_irq_state(struct amdgpu_device *adev,
+@@ -799,8 +812,7 @@
+ 	enum dc_irq_source irq_source = DC_IRQ_SOURCE_DMCUB_OUTBOX;
+ 	bool st = (state == AMDGPU_IRQ_STATE_ENABLE);
+ 
+-	amdgpu_dm_irq_set(adev, irq_source, st);
+-	return 0;
++	return amdgpu_dm_irq_set(adev, irq_source, st) ? 0 : -ENODEV;
+ }
+ 
+ static int amdgpu_dm_set_vupdate_irq_state(struct amdgpu_device *adev,
+@@ -825,8 +837,7 @@
+ 	enum dc_irq_source irq_source = DC_IRQ_SOURCE_DMCUB_OUTBOX0;
+ 	bool st = (state == AMDGPU_IRQ_STATE_ENABLE);
+ 
+-	amdgpu_dm_irq_set(adev, irq_source, st);
+-	return 0;
++	return amdgpu_dm_irq_set(adev, irq_source, st) ? 0 : -ENODEV;
+ }
+ 
+ static const struct amdgpu_irq_src_funcs dm_crtc_irq_funcs = {

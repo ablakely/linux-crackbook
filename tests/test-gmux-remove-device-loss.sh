@@ -159,14 +159,21 @@ hpd_fini_start = dm_irq.index("void amdgpu_dm_hpd_fini(struct amdgpu_device *ade
 hpd_fini = function_body(dm_irq, "void amdgpu_dm_hpd_fini(struct amdgpu_device *adev)")
 assert "amdgpu_irq_put(" in hpd_fini
 assert "amdgpu_dm_irq_set(" in hpd_fini
-assert "no_hw_access" not in hpd_fini
 irq_set = function_body(dm_irq, "bool amdgpu_dm_irq_set(struct amdgpu_device *adev,")
 assert "dc_interrupt_set(adev->dm.dc, src, enable)" in irq_set
+assert irq_set.index("amdgpu_device_skip_hw_access(adev)") < irq_set.index("dc_interrupt_set(")
+irq_ack = function_body(dm_irq, "void amdgpu_dm_irq_ack(struct amdgpu_device *adev,")
+assert irq_ack.index("amdgpu_device_skip_hw_access(adev)") < irq_ack.index("dc_interrupt_ack(")
+irq_handler = function_body(dm_irq, "static int amdgpu_dm_irq_handler(")
+assert irq_handler.index("amdgpu_device_skip_hw_access(adev)") < irq_handler.index("dc_interrupt_to_irq_source(")
+irq_work = function_body(dm_irq, "static void dm_irq_work_func(")
+assert irq_work.index("amdgpu_device_skip_hw_access(handler_data->dm->adev)") < irq_work.index("handler_data->handler(")
 dc_destruct = function_body(dc, "static void dc_destruct(struct dc *dc)")
 assert "link_enc_cfg_init(dc, dc->current_state)" in dc_destruct
 
 print("PASS: failed-resume remove ordering, fence completion, and common MMIO quarantine are wired")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
-print("REVIEW BLOCKER: failed GMUX readiness still reaches DRM atomic/DC, HPD, and IRQ shutdown without a no-hardware-access contract")
+print("PARTIAL: HPD/DM IRQ disable and dispatch return before DC register accesses when hardware is inaccessible")
+print("REVIEW BLOCKER: failed GMUX readiness still reaches DRM atomic/DC shutdown without a no-hardware-access contract")
 print("REVIEW BLOCKER: postclose VM/CSA/seq64 cleanup runs after the release unplug guard and is not synchronized against concurrent KMS/IP finalization")
 PY

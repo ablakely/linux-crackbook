@@ -57,6 +57,8 @@ grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'fbcon_for_each_registered_fb(i)' \
 	"$root/patches/0021-fbcon-select-registered-handoff.patch"
+grep -Fq 'amdgpu_device_skip_hw_access(adev)' \
+	"$root/patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
@@ -64,6 +66,7 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	"$root/tests/test-gmux-open-file-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-internal-client-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-system-sleep-gate.sh" "$root/build/patch-validation"
+	"$root/tests/test-gmux-dm-irq-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then

@@ -37,6 +37,7 @@ series=(
   patches/0019-amdgpu-gmux-internal-client-suspend-gate.patch
   patches/0020-amdgpu-gmux-system-sleep-client-gate.patch
   patches/0021-fbcon-select-registered-handoff.patch
+  patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u
