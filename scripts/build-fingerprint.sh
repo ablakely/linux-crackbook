@@ -41,6 +41,7 @@ patches=(
   patches/0025-amdgpu-gmux-quiesce-irq-after-access-loss.patch
   patches/0026-amdgpu-gmux-skip-ip-ungate-after-access-loss.patch
   patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch
+  patches/0028-amdgpu-dm-guard-queued-work-after-gmux-loss.patch
 )
 hash_build_objects() {
 	(
