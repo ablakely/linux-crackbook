@@ -333,4 +333,5 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Owner raised the temporary build concurrency cap to eight jobs. `scripts/build-packages.sh` defaults to eight, accepts 1–8, and rejects invalid or over-cap values before creating build directories.
 - [x] Updated `tests/test-build-jobs-cap.sh`, `AGENTS.md`, and `docs/qualification.md`. Focused regression and static suite passed; no compilation was started.
+- [x] Full shell regression suite passed **40/40** with the new cap; wrapper syntax and PKGBUILD metadata passed. Post-test CPU package sample was 62°C and 75 GiB remained free. No compilation was run.
 - [ ] The completed-build fingerprint now correctly differs because the build wrapper and its regression changed. Do not reuse existing build outputs unless the fingerprint is re-established; the full pkgrel-29 build remains deferred by the runtime-PM teardown blocker.
