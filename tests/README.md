@@ -36,6 +36,8 @@ IASL=/path/to/iasl bash tests/test-acpi-pr3-script.sh
 
 The ACPI test reads owner-supplied tables from `~/crackbook-qualification/runtime-pm/` by default; raw tables are not stored in this repository. `scripts/validate-source.sh /path/to/linux-6.18.67` checks hashes and cumulatively applies every Arch and CrackBook patch to a disposable tree. `scripts/compare-compiled-source.sh BASELINE COMPILED_TREE` additionally verifies byte equality for every patched file.
 
+Run every shell regression sequentially with `scripts/run-tests.sh`. The runner requires the retained pristine, cumulative patch-validation, and KUnit source fixtures; their paths can be overridden with `PRISTINE_SOURCE_TREE`, `PATCH_SOURCE_TREE`, and `KUNIT_SOURCE_TREE`. It uses system `iasl` when present, otherwise the isolated pinned executable under `build/acpica-review/`, and honors `IASL` and `ACPI_EVIDENCE_DIR`. Source-level `PARTIAL`/`LIMIT` output is expected coverage reporting and is not counted as a test failure.
+
 The KUnit suite is `apple-gmux-power-transition`. UML is blocked in the current sandbox because its ptrace operation is denied. An isolated QEMU x86_64 run avoids UML ptrace; with the full patch series applied to a clean source extraction:
 
 ```sh
