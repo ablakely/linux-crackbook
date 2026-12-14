@@ -40,3 +40,5 @@ f74b8fed08bf8afa94e84e425b7b3a5b4c2d1ed0629f54f4ff87ad919614ce55  patches/0002-a
 fc4525901142589d4bf7d2b8d1bc474647bff879e610147cd3498eca935a2289  0001-add-sysctl-to-allow-disabling-unprivileged-CLONE_NEW.patch
 818d34b4463f25eeb0f262a3580c74688ed3a9705f9540990d061d8a612679d0  patches/0035-amdgpu-gmux-clear-bus-master-on-resume-failure.patch
 a1f88f908f6fc78f3b77d452434d2274589df7b4488b4b0f1800512311fcdd02  patches/0036-amdgpu-dm-display-validation-context.patch
+c435e68c01634bf91230cd149bfb651f4c8c8c4045afb31d4db2047abdea7a8a  patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
+a2993dac093613f792e1f173459e6e473f13b7681a80e9c5890fffa07c03662b  patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
