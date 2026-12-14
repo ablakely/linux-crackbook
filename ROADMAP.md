@@ -244,3 +244,20 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [ ] Resolve resume-error state divergence: PM core clears `is_suspended` before calling resume and leaves it cleared on error; AMDGPU also clears `in_s0ix`/`in_s3` after a failed resume while `in_suspend` remains set. Design recovery consistent with PM-core and AMDGPU device-loss semantics, then add production-path fault tests.
 - [ ] Establish callback-level rollback correctness for failures at each AMDGPU system suspend/freeze stage; source control flow does not prove partial IP teardown is recoverable.
 - [ ] Continue full runtime-PM/removal blockers. Runtime PM remains default-disabled; no full candidate build, package, installation, or physical power transition was performed.
+
+## pkgrel 27 source work — suspend-stage rollback (2026-12-13)
+
+- [x] Propagate phase-1 and phase-2 IP suspend failures in the opt-in GMUX mode so the PM rollback path runs before switcheroo may remove power.
+- [x] Mark a phase-1 IP block as needing resume when its suspend callback fails after a possible partial transition; preserve phase-2 callback errors rather than returning success.
+- [x] Track whether fence hardware teardown actually dropped its IRQ references, avoiding duplicate fence IRQ initialization after early suspend failures.
+- [x] Reject manual VGA switcheroo power-off requests while GMUX runtime PM owns power transitions.
+- [x] Add a production-source ordering regression; all 40 patches apply cumulatively, source manifests and package metadata validate, checkpatch reports no warnings, and focused `amdgpu_device.o` compilation passes with four-job maximum using the retained pkgrel-6 configuration and cumulative source overlay.
+- [ ] The regression is static and does not inject failures into AMDGPU PM callbacks or test IRQ reference counts. PM-core error bookkeeping, failed-resume removal/postclose/fence safety, active DC callback exclusion, practical idle eligibility, and physical rail qualification remain blockers. No full pkgrel-27 kernel build/package or installation was performed.
+
+
+## pkgrel 28 source work — failed-resume sleep-state consistency (2026-12-13)
+
+- [x] Keep `in_s0ix`/`in_s3` set after failed AMDGPU resume only in opt-in GMUX mode; successful resume and other run-PM modes retain historical behavior.
+- [x] Update the PM-core unwind regression to verify the production wrapper and preserve the generic-PM partial finding.
+- [x] Validate 41 ordered patches, hashes/manifests, package metadata, full static suite, strict checkpatch, and focused `amdgpu_drv.o` compile at four-job maximum; restore source/object and pkgrel-6 generated configuration from preserved headers staging. Peak sampled package temperature was 67°C; 76 GiB free.
+- [ ] No full pkgrel-28 kernel build/package. PM-core state divergence, failed-resume teardown, active Display Core callback exclusion, practical idle eligibility, and physical qualification remain open.
