@@ -444,3 +444,10 @@ python3 tools/testing/kunit/kunit.py run --arch x86_64 \
 ```
 
 The first invocation used the pristine Linux source tree by mistake; it failed closed because that tree does not define `CONFIG_APPLE_GMUX_KUNIT_TEST`. The corrected invocation used `build/kunit-source`, rebuilt the isolated x86_64 KUnit kernel at four jobs, and passed **14/14** tests under QEMU TCG. Build time was 258.9 seconds, test execution 2.4 seconds. The highest sampled CPU package temperature during the run was 84°C; sampling was periodic, not continuous. Filesystem availability remained 75 GiB. This is helper-level qualification only: the KUnit configuration does not include the production apple-gmux or AMDGPU runtime callbacks, and it does not exercise real GMUX I/O, rail sequencing, DRM close/remove races, or CrackBook hardware. No production kernel/package build, installation, or physical GPU transition occurred.
+
+
+## pkgrel 29 patch 0039 source and focused-build qualification (2026-12-14)
+
+Patch 0039 backports upstream-accepted fbmem registration behavior: after the framebuffer is registered, an auxiliary `fbcon_fb_registered()` takeover error does not turn registration into failure. SHA-256: `a58a731c29783b9b8146fa95f75a0146205ad4f0ca78514c061bff3a245bb39c`. It applies cumulatively to pinned Linux 6.18.67. The regression checks the post-registration case and continued propagation of earlier registration failures. All 42 ordered patches applied; `scripts/check-static.sh` passed; `scripts/run-tests.sh` passed **39/39**; source-manifest hashes, shell syntax and `makepkg --printsrcinfo` passed.
+
+Focused Kbuild compiled `drivers/video/fbdev/core/fbmem.o` into isolated `build/fbmem-focused-pkgrel29` using four jobs. CPU package sample after completion: 68°C; free space: 75 GiB. No full kernel/module build or package was performed. This backport does not replace the physical `initcall_blacklist=sysfb_init` workaround and is not hardware-qualified. Runtime-PM teardown and Display Core serialization blockers still preclude a new candidate.
