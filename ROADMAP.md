@@ -237,3 +237,9 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Review the emergency reset `amdgpu_job_stop_all_jobs_on_sched()` helper. It signals scheduler finished fences but does not provide an execution/workqueue/DMA cancellation barrier, so it is not reusable as teardown cancellation.
 - [ ] Design removal that guarantees job producers and GPU DMA are quiesced before canceling/freeing pending IB, BO, VM, and fence state, while allowing close/remove to make progress without a circular wait. No safe generic patch is justified yet; static regression and full static suite pass but do not execute callback races.
 - [x] Execute existing DRM scheduler KUnit as generic execution coverage. The full `drm_sched_*` suite passed 13/13 under x86_64/QEMU TCG from an isolated build, including the generic scheduler cancellation test. It does not qualify AMDGPU lost-device teardown. Four-job compilation hit sustained 90°C and was stopped; the successful resumed build/test used one job. See `docs/qualification.md`.
+
+## PM-core unwind follow-up (2026-12-13)
+
+- [x] Verify exact Linux 6.18.67 system-suspend and hibernation failure unwind: the PM core resumes devices whose suspend callback returned an error. Add `tests/test-gmux-system-sleep-pm-unwind.sh` covering PM-core and AMDGPU source order.
+- [ ] Establish callback-level rollback correctness for failures at each AMDGPU system suspend/freeze stage; source control flow does not prove partial IP teardown is recoverable.
+- [ ] Continue full runtime-PM/removal blockers. Runtime PM remains default-disabled; no full candidate build, package, installation, or physical power transition was performed.
