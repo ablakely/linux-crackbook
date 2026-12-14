@@ -188,3 +188,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Validate the ordered 36-patch series against pinned Linux 6.18.67 and extend the status-28 regression to assert connector and mode-probe diagnostics.
 - [x] Compile `dc_state.o` and `amdgpu_dm.o` against the cumulative source overlay using four jobs. All 47 source/config/object paths in the retained pkgrel-6 tree were restored byte-for-byte; peak sampled temperature was 72°C.
 - [ ] Defer the full pkgrel-25 build/package while forced-removal cleanup, DC transition serialization, practical idle eligibility and production callback tests remain blockers. No physical wake reproduction was performed; DPMS stays disabled pending cable replacement and owner authorization.
+
+## Failed-resume close/remove audit correction (2026-12-13)
+
+- [x] Re-read cumulative patch 0024 and exact DRM 6.18.67 unplug/release paths. Correct the earlier audit: GMUX `drm_release()` is held inside DRM unplug SRCU; releases that enter after unplug wait for `gmux_remove_done`.
+- [x] Strengthen `tests/test-gmux-remove-device-loss.sh` to check whole-release ordering and removal completion placement.
+- [ ] Resolve the pre-unplug failure interleaving: `no_hw_access` can be set before unplug is published; a release may enter SRCU and wait for VM fences while removal waits to reach fence force-completion. Audit `drm_lastclose()` client restoration in this interval and develop a tested lifecycle protocol.
+- [x] Focused production-source regression passes. It does not execute the deadlock interleaving; runtime PM remains default-disabled and blocked from physical activation.
