@@ -327,3 +327,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Re-ran the full shell suite after adding those production-source assertions: **40/40 passed**. Post-suite CPU package temperature was 60°C; 75 GiB remained free.
 - [x] Re-ran the complete shell regression suite with the test mapped to the cumulative KUnit source fixture: **40/40 passed**. Shell syntax and `makepkg --printsrcinfo` passed; post-test CPU package sample was 62°C and 75 GiB remained free.
 - [ ] This improves source evidence only. No callback failure, GPU accessibility, or concurrent teardown is executed; no runtime-PM teardown patch is safe until error-aware software/hardware finalization is designed and tested.
+
+
+## THICCpad build limit update (2026-12-14)
+
+- [x] Owner raised the temporary build concurrency cap to eight jobs. `scripts/build-packages.sh` defaults to eight, accepts 1–8, and rejects invalid or over-cap values before creating build directories.
+- [x] Updated `tests/test-build-jobs-cap.sh`, `AGENTS.md`, and `docs/qualification.md`. Focused regression and static suite passed; no compilation was started.
+- [ ] The completed-build fingerprint now correctly differs because the build wrapper and its regression changed. Do not reuse existing build outputs unless the fingerprint is re-established; the full pkgrel-29 build remains deferred by the runtime-PM teardown blocker.
