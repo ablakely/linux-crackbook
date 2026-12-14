@@ -37,6 +37,8 @@ Phase 2 physical result: the owner qualified the corrected Intel route, native R
 
 ## Phase 3 runtime PM implementation — in progress
 
+Latest removal source review through patch 0034 confirms a blocker beyond the current source-order tests: in the GMUX access-loss branch, AMDGPU still invokes the CHIP_VERDE block early_fini and hw_fini callbacks. Do not skip them wholesale; define how each required software cleanup is preserved while hardware access is uncertain. See docs/runtime-pm-failed-resume-audit.md. Runtime PM remains disabled and physically unqualified.
+
 - [x] Implement generic fbcon handoff for a registered but unmapped framebuffer. Pinned-source application, the registration/unregister call-order regression, and focused `fbcon.o` compilation pass. The regression is now part of `scripts/check-static.sh`. Keep `initcall_blacklist=sysfb_init` until upstream review and separate physical qualification; see patch 0021 and `docs/runtime-pm-analysis.md`.
 
 - [ ] Independent Radeon display sleep/wake investigation: owner confirms revision-2 Intel Retina + Radeon HDMI Reverse PRIME works at steady state, but the X desktop freezes after display wake while VT switching and Xorg restart recover. Exact pinned 6.18.67 source maps status 28 to `DC_FAIL_DP_LINK_BANDWIDTH`, not `ENOSPC`; the HDMI/TMDS stream itself bypasses the DP link-settings branch. The warning can arise in either atomic-state construction or temporary connector `mode_valid` probing, so connected, unassigned Radeon eDP-2 remains plausible but unconfirmed. The recovered DRM state postdates Xorg restart and cannot identify the failing candidate. The owner also observed intermittent red pixels that disappeared after moving the HDMI cable; a cable/connector issue is plausible but unconfirmed and is not established as the wake/status-28 cause. DPMS/Xorg blanking remain disabled, and no further wake reproduction should be requested until cable replacement and owner authorization. Capture pre-restart connector/mode-validation and Xorg logs before proposing a fix; keep eDP available for Radeon-routed recovery. No fix or physical requalification yet; see `docs/display-wake-failure.md`.
@@ -111,6 +113,8 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 7. Evaluate generally useful kernel fixes for upstream submission.
 
 ## Future project roadmap (separate workstreams)
+
+- [x] Add an isolated pacman/repo-add transaction regression using synthetic packages. Stable install, candidate upgrade, and primary removal preserve separately owned revision-2 recovery and stock-LTS fixture payloads. This checks transaction mechanics only, not real kernel payloads or bootability.
 
 - [x] Add isolated source-refresh manifest generation and ordered patch-drift audit tools with synthetic fixtures; see `docs/arch-kernel-maintenance.md`. They record pinned local inputs but do not fetch moving refs or verify Arch/kernel signatures.
 - [x] Add local promotion-record validation for pinned source/build inputs, package hashes, qualification status, and a separately versioned recovery artifact; test mutation and traversal rejection. This validates metadata only and does not sign, publish, or promote packages.
