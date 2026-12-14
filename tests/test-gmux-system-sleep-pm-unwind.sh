@@ -71,21 +71,22 @@ for name, following, suspend_call in (
 	assert callback.index("amdgpu_gmux_check_system_sleep_users(dev)") < callback.index(suspend_call)
 	assert "if (ret)\n\t\treturn ret;" in callback or "if (r)\n\t\treturn r;" in callback
 
-# Pin the known resume-failure bookkeeping gap: PM core marks the device
-# resumed before invoking the driver, and AMDGPU drops the S3/S0ix flag even
-# when amdgpu_device_resume() reports failure. Device resume leaves in_suspend
-# set on its error exits. This test records the risk, not an approved fix.
+# PM core marks the device resumed before invoking the driver. GMUX mode must
+# retain AMDGPU's S3/S0ix state when device resume fails, matching the
+# in_suspend state retained by amdgpu_device_resume() on its error exits.
 resume = region(driver, "static int amdgpu_pmops_resume(", "static int amdgpu_pmops_freeze(")
 resume_call = resume.index("r = amdgpu_device_resume(drm_dev, true);")
-assert resume.index("adev->in_s0ix = false;", resume_call) > resume_call
-assert resume.index("adev->in_s3 = false;", resume_call) > resume_call
-assert "if (r)" not in resume[resume_call:]
+state_guard = resume.index("if (!r || adev->pm.rpm_mode != AMDGPU_RUNPM_GMUX)", resume_call)
+clear_s0ix = resume.index("adev->in_s0ix = false;", state_guard)
+clear_s3 = resume.index("adev->in_s3 = false;", clear_s0ix)
+assert resume_call < state_guard < clear_s0ix < clear_s3
+assert "if (r)" not in resume[state_guard:clear_s3]
 device_resume_path = region(device, "int amdgpu_device_resume(", "static bool amdgpu_device_ip_check_soft_reset(")
 assert device_resume_path.index("if (r)\n\t\treturn r;") < device_resume_path.index("adev->in_suspend = false;")
 
 print("PASS: pinned PM core routes failed system-suspend/freeze callbacks through device resume")
 print("PASS: AMDGPU GMUX system callbacks preserve veto/error propagation")
 print("PARTIAL: PM core clears is_suspended before a resume callback and does not restore it on error")
-print("PARTIAL: AMDGPU clears S0ix/S3 bookkeeping after failed resume while in_suspend remains set")
+print("PASS: failed GMUX resume retains AMDGPU S3/S0ix state consistently with in_suspend")
 print("LIMIT: static source assertions do not execute callbacks or prove partial suspend rollback safe")
 PY
