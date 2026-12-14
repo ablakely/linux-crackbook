@@ -6,6 +6,7 @@ tree=${1:-$root/build/runtimepm-pristine}
 amd=$tree/drivers/gpu/drm/amd
 for file in \
 	"$amd/amdgpu/si.c" \
+	"$amd/amdgpu/amdgpu_device.c" \
 	"$amd/amdgpu/gmc_v6_0.c" \
 	"$amd/amdgpu/si_ih.c" \
 	"$amd/amdgpu/gfx_v6_0.c" \
@@ -64,6 +65,21 @@ for relative, (function, operation) in checks.items():
 
 si_common = body(amd / "amdgpu/si.c", "static int si_common_hw_fini(")
 assert si_common.strip() == "return 0;", "SI common hw_fini changed; re-review its classification"
+device = amd / "amdgpu/amdgpu_device.c"
+fini_early = body(device, "static int amdgpu_device_ip_fini_early(")
+order = (
+    "funcs->early_fini(&adev->ip_blocks[i])",
+    "amdgpu_amdkfd_suspend(adev, true)",
+    "amdgpu_userq_suspend(adev)",
+    "amdgpu_device_smu_fini_early(adev)",
+    "for (i = adev->num_ip_blocks - 1; i >= 0; i--)",
+    "amdgpu_ip_block_hw_fini(&adev->ip_blocks[i])",
+)
+positions = [fini_early.index(token) for token in order]
+assert positions == sorted(positions), "early-fini and reverse hardware-fini ordering changed"
+wrapper = body(device, "static void amdgpu_ip_block_hw_fini(")
+assert wrapper.index("funcs->hw_fini(ip_block)") < wrapper.index("if (r)") < wrapper.index("ip_block->status.hw = false;")
+assert "XXX handle errors" in wrapper, "hw_fini error-handling policy changed; re-review status bookkeeping"
 uvd = body(amd / "amdgpu/uvd_v3_1.c", "static int uvd_v3_1_hw_fini(")
 assert "cancel_delayed_work_sync" in uvd and "uvd_v3_1_stop" in uvd
 dm = body(amd / "display/amdgpu_dm/amdgpu_dm.c", "static int dm_hw_fini(")
