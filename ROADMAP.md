@@ -282,4 +282,5 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Added `tests/test-gmux-indexed-locking.sh`, a production-source structural regression for the indexed power/notify/route mutex boundaries. Wired it into `scripts/check-static.sh`, the all-tests runner via its existing `test-gmux-*` fixture mapping, and completed/resumable build fingerprints.
 - [x] The focused test passes. `scripts/check-static.sh` passes and the complete runner passes **38/38** shell regressions, including the new production-source lock-boundary check. Shell syntax, `makepkg --printsrcinfo`, source-manifest hashes, and whitespace checks pass.
+- [x] Closed a resumable-fingerprint gap: `scripts/check-static.sh` is now part of resumable-build inputs, and the patch-inventory regression verifies both it and the indexed-locking test are fingerprinted. The focused inventory regression passes.
 - [ ] The test cannot prove runtime lock behavior, interrupt timing, power-rail state, or late-completion attribution. No kernel patch, build, package, install, or physical transition is part of this test-only change.
