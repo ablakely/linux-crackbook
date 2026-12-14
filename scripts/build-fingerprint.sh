@@ -96,7 +96,7 @@ if [[ $mode == record-resume || $mode == verify-resume ]]; then
   {
     cd "$root"
     sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
-      scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh \
+      scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh scripts/run-tests.sh \
       scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh tests/test-amdgpu-delayed-init-pm-order.sh tests/test-gmux-system-sleep-pm-unwind.sh tests/test-patch-inventory-consistency.sh tests/test-build-jobs-cap.sh tests/test-gmux-suspend-stage.sh \
       dist/linux-6.18.67.tar.xz "${patches[@]}"
     cd "$src"
@@ -127,7 +127,7 @@ current="$root/build/completed-build.current"
   cd "$root"
   sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
     scripts/build-packages.sh scripts/build-fingerprint.sh \
-      scripts/validate-source.sh scripts/compare-compiled-source.sh \
+      scripts/validate-source.sh scripts/compare-compiled-source.sh scripts/run-tests.sh \
       tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh tests/test-amdgpu-delayed-init-pm-order.sh tests/test-gmux-system-sleep-pm-unwind.sh tests/test-patch-inventory-consistency.sh tests/test-build-jobs-cap.sh tests/test-gmux-suspend-stage.sh \
     scripts/check-static.sh scripts/inspect-packages.sh \
     scripts/gen-grub-hybrid-entries.sh \
