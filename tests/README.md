@@ -16,6 +16,7 @@ tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
 tests/test-gmux-system-sleep-gate.sh
+tests/test-gmux-system-sleep-pm-unwind.sh
 tests/test-amd-dc-status-mapping.sh
 tests/test-gmux-suspend-static-blockers.sh
 bash tests/test-gmux-vrr-work-drain.sh
@@ -84,3 +85,5 @@ test-gmux-dm-work-guard.sh statically checks that queued Display Core idle/vblan
 `test-gmux-vrr-work-drain.sh` checks that VMIN/VRR work uses a per-device queue, retains/releases its stream safely, and drains after IRQ producer removal but before DRM/DC/lock teardown on both normal remove and initialization failure. It is production-source ordering coverage; it does not execute concurrent callbacks or serialize an active worker against a runtime power transition.
 
 `test-gmux-vrr-suspend-drain.sh` checks that AMDGPU DM drains queued VMIN/VRR work after state caching/IRQ and HPD work quiesce but before Display Core enters D3. It checks production source ordering only; it does not execute runtime suspend, prove producers cannot race the drain, or establish a universal DC transition barrier.
+
+`test-gmux-system-sleep-pm-unwind.sh` reads the patched AMDGPU callback source and the complete pinned Linux PM-core tree. It checks that failed system suspend/freeze callbacks return through PM-core resume processing and that the GMUX client veto remains before AMDGPU suspend. This is static control-flow coverage; it does not execute PM callbacks or prove partially completed AMDGPU suspend rollback.
