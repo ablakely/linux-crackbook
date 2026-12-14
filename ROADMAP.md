@@ -198,7 +198,7 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 ## Diagnostic and hardware-capability tooling follow-up (2026-12-13)
 
-- [x] Bound PCI and DRM connector sysfs reads in the display-wake collector to two seconds and 64 KiB per attribute. The regression checks timeout/cap use and both call sites; it is static coverage, not hardware execution.
+- [x] Bound PCI and DRM connector sysfs reads in the display-wake collector to two seconds and 64 KiB per attribute. A synthetic FIFO and oversized modes file exercise timeout and output caps; this is script-level qualification, not hardware execution.
 - [x] Expand applesmc helper fixtures for malformed key counts, excessive count width, and malformed key data lengths. The helper still changes only the shared selector and reads key data; physical SMC support and selector serialization remain unknown.
 - [x] Correct the failed-resume teardown regression's default input from an incomplete patch-validation scratch tree to the retained full cumulative `build/kunit-source` tree; document the default and retain the explicit source-tree override.
 - [x] Rerun the complete applicable shell/static regression suite with the full cumulative source fixture; all invoked checks passed. Static `PARTIAL` findings remain open and do not count as production callback qualification.

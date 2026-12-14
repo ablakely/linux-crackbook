@@ -31,7 +31,7 @@ IASL=/path/to/iasl bash tests/test-acpi-pr3-script.sh
 
 `scripts/collect-display-wake-diagnostics.sh LABEL [OUTPUT_DIRECTORY]` is a read-only owner-run collector for the revision-2 display-wake investigation. It records PCI/DRM state and bounded journal, debugfs, Xorg, and `xrandr` output when run from the desktop. External queries have timeouts; journal capture is limited to 2,000 lines in the last ten minutes, and each DRM atomic-state file to 1 MiB. It has not been run against CrackBook from THICCpad.
 
-`tests/test-display-wake-collector-bounds.sh` checks that the collector retains time and output limits for PCI/connector sysfs, debugfs, journals, and XRandR sources. PCI and connector attribute reads are capped at two seconds and 64 KiB each. It is a static script check and does not exercise CrackBook hardware or reproduce display wake.
+`tests/test-display-wake-collector-bounds.sh` checks that the collector retains time and output limits for PCI/connector sysfs, debugfs, journals, and XRandR sources. It also runs the collector against synthetic sysfs/debugfs fixtures: a FIFO simulates a blocked attribute read and an oversized mode file verifies the byte cap. This exercises the script's timeout behavior, not CrackBook hardware or display wake.
 
 The ACPI test reads owner-supplied tables from `~/crackbook-qualification/runtime-pm/` by default; raw tables are not stored in this repository. `scripts/validate-source.sh /path/to/linux-6.18.67` checks hashes and cumulatively applies every Arch and CrackBook patch to a disposable tree. `scripts/compare-compiled-source.sh BASELINE COMPILED_TREE` additionally verifies byte equality for every patched file.
 
