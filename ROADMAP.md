@@ -170,3 +170,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Document how discovery feeds the pinned refresh-manifest workflow and its trust limits.
 - [ ] Live ref discovery could not be verified: GitLab DNS resolution failed in this environment. No current upstream commit is claimed. Source signature trust, fetch/PKGBUILD validation, signing, repository publication, and transaction rollback remain open.
 - [x] Shell syntax, static suite, patch-series audit, refresh manifest, discovery fixtures, and applesmc helper fixtures passed. No kernel source or package was changed and no full kernel build was run.
+
+## pkgrel 24 source work — PCI resume failure cleanup (in progress)
+
+- [x] Confirm the pinned Linux PCI core's enable-failure path can leave a previously restored Bus Master bit set: `pci_enable_device_flags()` rolls back `enable_cnt`, while `do_pci_enable_device()` does not clear Command.MASTER in its error branch.
+- [x] Add patch 0035 to clear and verify PCI Bus Mastering after saved-config or device-enable failure, gated on the already-completed GMUX D0 and identity checks.
+- [x] Run cumulative 35-patch application, helper KUnit execution (14/14 under QEMU TCG), focused production compilation of `amdgpu_drv.o`, and source/static checks; see `docs/qualification.md`.
+- [ ] Continue the separate forced-removal and AMDGPU hardware callback teardown audit. This change does not qualify runtime PM, and no pkgrel-24 package has been built.

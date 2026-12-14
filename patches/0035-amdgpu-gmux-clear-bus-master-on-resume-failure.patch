@@ -1,0 +1,162 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 35/35] amdgpu: clear bus mastering after GMUX resume failure
+
+PCI state restoration may restore PCI_COMMAND_MASTER before
+pci_enable_device() returns an error. The PCI core rolls back enable_cnt
+on that error but does not clear the restored bus-master bit. In the GMUX
+resume path, keep AMDGPU access quarantined and clear/read back bus
+mastering after saved-config or enable failure, once D0 and the exact PCI
+identity have been checked. Propagate a failed quiesce operation rather
+than hiding the uncertain PCI state.
+
+Add helper KUnit coverage for failure ordering and quiesce error
+propagation. The test does not access real PCI configuration space or
+qualify a hardware power transition.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+
+--- a/include/linux/apple-gmux.h
++++ b/include/linux/apple-gmux.h
+@@ -93,6 +93,7 @@
+ 	int (*check_identity)(void *context);
+ 	int (*restore_config)(void *context);
+ 	int (*enable)(void *context);
++	int (*quiesce)(void *context);
+ 	void (*set_master)(void *context);
+ };
+ 
+@@ -104,7 +105,8 @@
+ 	int ret;
+ 
+ 	if (!ops || !ops->set_d0 || !ops->check_identity ||
+-	    !ops->restore_config || !ops->enable || !ops->set_master)
++	    !ops->restore_config || !ops->enable || !ops->quiesce ||
++	    !ops->set_master)
+ 		return -EINVAL;
+ 	ret = ops->set_d0(context);
+ 	if (ret)
+@@ -114,12 +116,22 @@
+ 		return ret;
+ 	ret = ops->restore_config(context);
+ 	if (ret)
+-		return ret;
++		goto quiesce;
+ 	ret = ops->enable(context);
+ 	if (ret)
+-		return ret;
++		goto quiesce;
+ 	ops->set_master(context);
+ 	return 0;
++
++quiesce:
++	/* Saved config may have restored bus mastering before enable failed. */
++	{
++		int quiesce_ret = ops->quiesce(context);
++
++		if (quiesce_ret)
++			return quiesce_ret;
++	}
++	return ret;
+ }
+ 
+ #if IS_ENABLED(CONFIG_APPLE_GMUX)
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2998,6 +2998,24 @@
+ 	return pci_enable_device(resume->pdev);
+ }
+ 
++static int amdgpu_gmux_pci_quiesce(void *context)
++{
++	struct amdgpu_gmux_pci_resume_context *resume = context;
++	u16 command = 0;
++	int ret;
++
++	/* The device is in D0 and its identity was checked before config restore. */
++	pci_clear_master(resume->pdev);
++	ret = pci_read_config_word(resume->pdev, PCI_COMMAND, &command);
++	if (ret || (command & PCI_COMMAND_MASTER)) {
++		dev_err(&resume->pdev->dev,
++			"GMUX PCI resume failed and bus mastering could not be cleared (ret=%d command=%04x)\n",
++			ret, command);
++		return -EIO;
++	}
++	return 0;
++}
++
+ static void amdgpu_gmux_pci_set_master(void *context)
+ {
+ 	struct amdgpu_gmux_pci_resume_context *resume = context;
+@@ -3010,6 +3028,7 @@
+ 	.check_identity = amdgpu_gmux_pci_check_identity,
+ 	.restore_config = amdgpu_gmux_pci_restore_config,
+ 	.enable = amdgpu_gmux_pci_enable,
++	.quiesce = amdgpu_gmux_pci_quiesce,
+ 	.set_master = amdgpu_gmux_pci_set_master,
+ };
+ 
+--- a/lib/kunit/apple-gmux-power-test.c
++++ b/lib/kunit/apple-gmux-power-test.c
+@@ -138,7 +138,8 @@
+ 
+ struct gmux_pci_fake {
+ 	int fail_step;
+-	int calls[5];
++	bool fail_quiesce;
++	int calls[6];
+ 	unsigned int call_count;
+ };
+ 
+@@ -168,6 +169,14 @@
+ 	return gmux_pci_fake_step(context, 4);
+ }
+ 
++static int gmux_pci_fake_quiesce(void *context)
++{
++	struct gmux_pci_fake *fake = context;
++
++	fake->calls[fake->call_count++] = 6;
++	return fake->fail_quiesce ? -EREMOTEIO : 0;
++}
++
+ static void gmux_pci_fake_master(void *context)
+ {
+ 	gmux_pci_fake_step(context, 5);
+@@ -178,12 +187,14 @@
+ 	.check_identity = gmux_pci_fake_identity,
+ 	.restore_config = gmux_pci_fake_restore,
+ 	.enable = gmux_pci_fake_enable,
++	.quiesce = gmux_pci_fake_quiesce,
+ 	.set_master = gmux_pci_fake_master,
+ };
+ 
+ static void gmux_pci_resume_order_and_failures_test(struct kunit *test)
+ {
+ 	struct gmux_pci_fake fake = {};
++	int ret;
+ 	int step;
+ 
+ 	KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(&gmux_pci_fake_ops,
+@@ -195,10 +206,19 @@
+ 	for (step = 1; step <= 4; step++) {
+ 		fake = (struct gmux_pci_fake) { .fail_step = step };
+ 		KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(&gmux_pci_fake_ops,
+-							   &fake), -EIO);
+-		KUNIT_EXPECT_EQ(test, fake.call_count, (unsigned int)step);
+-		KUNIT_EXPECT_NE(test, fake.calls[fake.call_count - 1], 5);
++						   &fake), -EIO);
++		if (step <= 2) {
++			KUNIT_EXPECT_EQ(test, fake.call_count, (unsigned int)step);
++		} else {
++			KUNIT_EXPECT_EQ(test, fake.call_count,
++					(unsigned int)step + 1);
++			KUNIT_EXPECT_EQ(test, fake.calls[fake.call_count - 1], 6);
++		}
+ 	}
++	fake = (struct gmux_pci_fake) { .fail_step = 4, .fail_quiesce = true };
++	ret = apple_gmux_pci_resume(&gmux_pci_fake_ops, &fake);
++	KUNIT_EXPECT_EQ(test, ret, -EREMOTEIO);
++	KUNIT_EXPECT_EQ(test, fake.calls[fake.call_count - 1], 6);
+ 	KUNIT_EXPECT_EQ(test, apple_gmux_pci_resume(NULL, &fake), -EINVAL);
+ }
+ 

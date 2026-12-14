@@ -38,3 +38,4 @@ edc486839643c2cc5d3894b8d2c28f5418ebde5ed28c5678604f492771584c76  patches/0010-a
 f39d4813ef97534f0aca50db6f7169618769f5bc2b048bb31fc1ecbf139ec088  patches/0003-apple-gmux-routing-diagnostics.patch
 f74b8fed08bf8afa94e84e425b7b3a5b4c2d1ed0629f54f4ff87ad919614ce55  patches/0002-apple-gmux-indexed-igd-routing.patch
 fc4525901142589d4bf7d2b8d1bc474647bff879e610147cd3498eca935a2289  0001-add-sysctl-to-allow-disabling-unprivileged-CLONE_NEW.patch
+818d34b4463f25eeb0f262a3580c74688ed3a9705f9540990d061d8a612679d0  patches/0035-amdgpu-gmux-clear-bus-master-on-resume-failure.patch

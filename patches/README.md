@@ -40,3 +40,6 @@ Arch's three downstream patches are retrieved unchanged from packaging commit `9
 29. 0029-amdgpu-dm-guard-async-work-after-gmux-loss.patch gates queued VRR, DMUB, HPD RX and HDMI debounce workers after access loss while retaining their software cleanup; it does not serialize an in-flight worker.
 
 30. 0030-amdgpu-dm-flush-pending-idle-work.patch disables and flushes the idle worker unconditionally after its producer queue is drained, preventing pending work from racing with work-state free.
+
+
+35. `0035-amdgpu-gmux-clear-bus-master-on-resume-failure.patch` adds a checked quiesce step after PCI config restoration or `pci_enable_device()` fails during GMUX resume. `pci_enable_device()` decrements its enable count on failure but the pinned PCI core does not clear a Bus Master bit restored from saved configuration in that failure path. While the GPU is confirmed D0 and identity-checked, the AMDGPU callback clears and reads back the PCI Command Bus Master bit. If readback cannot confirm it is clear, the resume remains failed and hardware access remains quarantined. The added helper KUnit case covers callback order and cleanup failure; it does not execute PCI config I/O.

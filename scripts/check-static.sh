@@ -101,3 +101,5 @@ echo 'Static guards, default-disabled parameter, VGA export, and package naming 
 bash "$root/tests/test-gmux-dm-irq-lifetime.sh" "$root/build/patch-validation"
 
 bash "$root/tests/test-gmux-hpd-work-reference.sh" "$root/build/patch-validation"
+
+bash "$root/tests/test-gmux-pci-resume-quiesce.sh" "$root/build/patch-validation"
