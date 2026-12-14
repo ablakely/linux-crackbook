@@ -229,3 +229,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Trace the exact GMUX-loss `fini_hw` path into `amdgpu_fence_driver_hw_fini()`, `amdgpu_fence_driver_force_completion()`, UVD Verde fence backing storage, and TTM kernel mapping. Extend the production-source regression to assert the force-complete-before-timer-delete order and possible VRAM I/O mapping.
 - [ ] Replace unsafe ring-memory fence completion only after a scheduler stop/cancel protocol preserves pending job, BO, and VM cleanup ownership. The existing close/remove fence deadlock means simply moving force completion earlier is not safe. This is an additional runtime-PM blocker; no hardware transition or full candidate build is allowed.
+
+## DRM scheduler cancellation audit update (2026-12-13)
+
+- [x] Extend the failed-resume removal regression to inspect pinned Linux `drm_sched_stop()`, `drm_sched_fini()`, `drm_sched_cancel_remaining_jobs()`, and AMDGPU `amdgpu_sched_ops`.
+- [x] Confirm AMDGPU has no `cancel_job` backend; scheduler fini only drains remaining jobs through that optional callback, and scheduler stop can wait indefinitely for a hardware-dependent finished fence.
+- [x] Review the emergency reset `amdgpu_job_stop_all_jobs_on_sched()` helper. It signals scheduler finished fences but does not provide an execution/workqueue/DMA cancellation barrier, so it is not reusable as teardown cancellation.
+- [ ] Design removal that guarantees job producers and GPU DMA are quiesced before canceling/freeing pending IB, BO, VM, and fence state, while allowing close/remove to make progress without a circular wait. No safe generic patch is justified yet; static regression and full static suite pass but do not execute callback races.
