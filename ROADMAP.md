@@ -208,7 +208,8 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Correct the failed-resume teardown regression's default input from an incomplete patch-validation scratch tree to the retained full cumulative `build/kunit-source` tree; document the default and retain the explicit source-tree override.
 - [x] Rerun the complete applicable shell/static regression suite with the full cumulative source fixture; all invoked checks passed. Static `PARTIAL` findings remain open and do not count as production callback qualification.
 - [ ] Continue production-level GMUX removal/Display Core concurrency review. A DM atomic-commit access-loss guard and a close-versus-fence-force-completion protocol are still unresolved and block any runtime power transition.
-- [ ] Recheck the corrected AMDGPU idle-open series against the pinned source when a complete revision is posted; v5 patch 3/4 was withdrawn by its author and is not suitable to apply as-is.
+- [x] Recheck AMDGPU idle-open series v5 against the pinned source and latest thread. It remains incomplete: the author withdrew patch 3/4 on 2026-12-10, no corrected revision or maintainer review appears in the thread as of 2026-12-13, and the selective ioctl-resume prerequisite (`f90562014109`) plus trap-handler implementation are absent from Linux 6.18.67. No source patch is suitable to backport yet; details are in `docs/upstream-references.md`.
+- [ ] Re-review a corrected, reviewed AMDGPU idle-open series when posted, including dependencies and close-time device-loss semantics before changing the current conservative PM references.
 
 ## pkgrel 26 source work — fbcon failed-handoff recovery (2026-12-13)
 
