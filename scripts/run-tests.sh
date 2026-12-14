@@ -44,7 +44,7 @@ for test in "$root"/tests/test-*.sh; do
 			bash "$test" "$kunit_tree"
 			;;
 		test-verde-failed-fini-inventory.sh)
-			bash "$test" "$pristine_tree"
+			bash "$test" "$kunit_tree"
 			;;
 		test-gmux-*.sh)
 			bash "$test" "$patch_tree"
