@@ -40,7 +40,8 @@ end = state.index("\nenum dc_status dc_state_remove_stream(", start)
 add = state[start:end]
 assert "dc_stream_retain(stream);" in add
 assert "resource_add_otg_master_for_stream_output" in add
-assert "Adding stream %p to context failed with err %d!" in add
+assert "DC stream %p failed (%d): sig=%d link=%d %ux%u@%u kHz" in add
+assert "stream->timing.pix_clk_100hz / 10" in add
 
 assert re.search(r"static inline bool dc_is_dp_signal\(enum signal_type signal\).*?signal == SIGNAL_TYPE_EDP",
                  signals, re.S)
@@ -84,6 +85,13 @@ atomic_update = body(dm, "static int dm_update_crtc_state(")
 assert "amdgpu_dm_find_first_crtc_matching_connector(state, crtc)" in atomic_update
 assert "create_validate_stream_for_sink(connector," in atomic_update
 assert "dc_state_add_stream(" in atomic_update
+assert 'connector=%s mode=%dx%d@%d sig=%d link=%d %s %s: %s' in validate
+assert 'connector->name' in validate
+mode_probe = body(dm, "enum drm_mode_status amdgpu_dm_connector_mode_valid(")
+assert 'rejected %s mode %dx%d@%d kHz' in mode_probe
+assert '__func__' in mode_probe
+assert 'stream->signal' in validate
+assert 'stream->link ? (int)stream->link->link_index : -1' in validate
 
-print("PASS: status 28 source mapping and paths show eDP mode probing can add a temporary DC stream without a CRTC; active atomic stream selection matches connector CRTC state")
+print("PASS: status 28 mapping, mode-probe/atomic paths, and diagnostics identify the candidate connector, signal, link index, and mode without additional hardware access")
 PY

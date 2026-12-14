@@ -6,4 +6,6 @@ Keep kernel source and build outputs out of committed project history. Pin immut
 
 THICCpad uses a slow mechanical drive. Do not interrupt a valid long-running source, compile, or packaging operation solely because storage I/O is slow. Avoid redundant full source copies/extractions and concurrent disk-heavy jobs; inspect free space before builds and preserve verified artifacts. Monitor CPU temperature during sustained compilation; reduce concurrency or stop if it approaches the owner's 90°C limit.
 
+The owner is currently using THICCpad; cap compilation at four jobs until the owner changes this limit.
+
 Safety boundary: never install or activate the experimental kernel, deploy to CrackBook, write bootloader/EFI/firmware/partition configuration, disable thermal protection, force AMDGPU runtime PM, or power down the Radeon. Stop before installation, reboot, and physical hardware power-transition experiments; these require separate owner authorization. Keep experimental runtime PM opt-in and default-disabled, fail closed on unknown topology/state, and never treat GMUX acknowledgement as proof PCI/MMIO access is safe. Keep kernel source and build outputs out of committed project history. Pin external sources immutably and preserve attribution/licensing. Distinguish source review, patch application, build, package, and physical qualification.

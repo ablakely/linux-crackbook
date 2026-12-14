@@ -35,6 +35,12 @@ AMDGPU maps PCI `1002:6821` to `CHIP_VERDE`; the Display Core source maps Southe
 
 The warning includes only a stream pointer and status. Current logs do not identify connector, signal type, sink, requested mode, or chosen DP link settings.
 
+### Diagnostic instrumentation prepared for pkgrel 25
+
+Patch 0036 adds context to the existing failed stream-allocation warning: signal enum, DC link index (or `-1` if absent), candidate active dimensions, and pixel clock in kHz. AMDGPU DM's failed candidate log now includes the DRM connector name, signal, link index, mode, encoding, bpc, and DC status. When `amdgpu_dm_connector_mode_valid()` rejects a mode, a separate debug message names the mode-validation caller and connector. This helps distinguish a connector probe from the atomic CRTC stream-construction path; atomic failures continue to have the existing `dm_update_crtc_state` failure diagnostic.
+
+The new DRM debug messages use `drm_dbg_kms()` and therefore require the relevant DRM debug category/dynamic-debug setting to be enabled. The low-level DC warning remains a warning and adds only software stream metadata; it performs no new link, AUX, or MMIO access. The instrumentation is diagnostic only: it does not correct status 28, establish the cause of the desktop freeze, or qualify a future wake attempt. The patch applies after the current series and both changed production objects compile in the retained configured tree. No full pkgrel-25 kernel build/package or physical reproduction has occurred.
+
 ### Connected Radeon eDP with no assigned CRTC
 
 The pinned AMDGPU DM source shows two routes to this same warning:
