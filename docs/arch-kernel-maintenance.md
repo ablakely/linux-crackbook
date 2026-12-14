@@ -13,6 +13,8 @@ This workflow prepares a reviewable source-refresh manifest. It does not fetch o
 
 ## Channels and promotion records
 
+The local pacman transaction regression creates synthetic packages and stable/candidate repo databases, then performs install, candidate upgrade, and primary removal in a fakeroot-isolated root. It checks that separate revision-2 recovery and stock-LTS fixture ownership survives. It validates transaction mechanics only; it does not exercise real kernel payloads, package hooks, signatures, boot files, or bootability.
+
 Planned channels are development, candidate, stable, and last-known-good recovery. Development and candidate artifacts remain unsigned/private until repository signing infrastructure is separately authorized. Stable metadata must reference the exact source-refresh manifest, build fingerprint, package hashes, qualification record, and recovery artifact. A promotion record must fail closed if any referenced digest is absent or changed. Never publish an unqualified kernel as stable.
 
 ## Synthetic checks
