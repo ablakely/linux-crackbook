@@ -6,9 +6,11 @@ tree=${1:-$root/build/kunit-source}
 for file in \
 	"$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" \
 	"$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c" \
+	"$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c" \
 	"$tree/drivers/gpu/drm/clients/drm_client_setup.c" \
 	"$tree/drivers/gpu/drm/clients/drm_fbdev_client.c" \
 	"$tree/drivers/gpu/drm/drm_client.c" \
+	"$tree/drivers/gpu/drm/drm_file.c" \
 	"$root/config.x86_64"; do
 	[[ -s $file ]] || { echo "required source/config missing: $file" >&2; exit 2; }
 done
@@ -22,9 +24,11 @@ root, tree = map(Path, sys.argv[1:])
 cfg = (root / "config.x86_64").read_text()
 drv = (tree / "drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c").read_text()
 device = (tree / "drivers/gpu/drm/amd/amdgpu/amdgpu_device.c").read_text()
+amdgpu_kms = (tree / "drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c").read_text()
 setup = (tree / "drivers/gpu/drm/clients/drm_client_setup.c").read_text()
 fbdev = (tree / "drivers/gpu/drm/clients/drm_fbdev_client.c").read_text()
 client = (tree / "drivers/gpu/drm/drm_client.c").read_text()
+drm_file = (tree / "drivers/gpu/drm/drm_file.c").read_text()
 
 assert 'CONFIG_DRM_FBDEV_EMULATION=y' in cfg
 assert 'CONFIG_DRM_CLIENT_DEFAULT="fbdev"' in cfg
@@ -57,6 +61,18 @@ assert "!list_empty(&drm_dev->filelist)" in runtime_suspend
 assert "!list_empty(&drm_dev->filelist_internal)" in runtime_suspend
 assert "apple_gmux_runtime_pm_busy_gate" in runtime_suspend
 
+client_init = body(client, "int drm_client_init(")
+client_open = body(client, "static int drm_client_open(")
+file_alloc = body(drm_file, "struct drm_file *drm_file_alloc(")
+driver_open = body(amdgpu_kms, "int amdgpu_driver_open_kms(")
+driver_postclose = body(amdgpu_kms, "void amdgpu_driver_postclose_kms(")
+assert "drm_client_open(client)" in client_init
+assert "drm_file_alloc(dev->primary)" in client_open
+assert "dev->driver->open(dev, file)" in file_alloc
+assert "keep_runtime_ref = true" in driver_open
+assert "fpriv->gmux_runtime_ref = true" in driver_open
+assert "pm_runtime_put_autosuspend(dev->dev)" in driver_postclose
+
 idle = body(drv, "static int amdgpu_runtime_idle_check_display(")
 assert "if (amdgpu_runtime_pm != -2)" in idle
 assert "list_connector->status == connector_status_connected" in idle
@@ -67,5 +83,5 @@ assert "if (amdgpu_gmux_runpm)" in detect
 assert "if (amdgpu_runtime_pm != -1)" in detect
 assert "amdgpu_runtime_pm = -2;" not in detect
 
-print("PASS: pinned build config creates a persistent fbdev DRM client; current suspend gate and connected-connector policy conservatively block runtime suspend on this topology")
+print("PASS: fbdev client initialization reaches AMDGPU open and pins a runtime-PM reference until postclose; current client and connected-connector gates conservatively block Radeon suspend on this topology")
 PY
