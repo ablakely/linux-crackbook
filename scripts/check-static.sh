@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+bash -n "$root/scripts/run-tests.sh"
 gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
