@@ -4,7 +4,7 @@
 
 Pinned Linux 6.18.67 `drivers/hwmon/applesmc.c` exposes indexed SMC key metadata and read data through hwmon sysfs, but it has no BCLM/BFCL charge threshold interface. The reviewed upstream proposal exposes the BCLM charge cutoff through the standard `charge_control_end_threshold`; BFCL is optional MagSafe LED behavior. The proposal includes ACPI Control Method and Smart Battery hooks, so it is broader than a local applesmc change.
 
-The proposal reports tests on MacBookAir6,2 and MacBookPro13,1. No evidence establishes that MacBookPro11,5 has BCLM/BFCL or shares the same accepted range. Do not write either key or another undocumented SMC key. See immutable references in `upstream-references.md`.
+The v3 proposal reports tests on MacBookAir6,2 and MacBookPro13,1; its ACPI battery hook prerequisites also received a rebase test on a Lenovo. The series is based on a bleeding-edge linux-pm tree and depends on a shared ACPI battery hook API used by both ACPI Control Method and SBS battery drivers. It is therefore not a small applesmc-only backport. No evidence establishes that MacBookPro11,5 has BCLM/BFCL or shares the tested accepted range. Do not write either key or another undocumented SMC key. See immutable references in `upstream-references.md`.
 
 ## Read-only owner inspection
 
