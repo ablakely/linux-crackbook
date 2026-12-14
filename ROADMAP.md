@@ -323,4 +323,5 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Extended the cumulative-source regression to assert the early-fini → KFD/userqueue → SMU shutdown → reverse hardware-fini order and the generic `hw_fini` wrapper's error handling.
 - [x] Confirmed the Verde order starts with SI DPM shutdown before the reverse walk, then UVD, Display Core, SI DMA, GFX, IH, GMC and SI common. The wrapper currently logs callback errors but unconditionally clears `status.hw`, so that flag cannot prove a finalizer succeeded.
+- [x] Re-ran the complete shell regression suite with the test mapped to the cumulative KUnit source fixture: **40/40 passed**. Shell syntax and `makepkg --printsrcinfo` passed; post-test CPU package sample was 62°C and 75 GiB remained free.
 - [ ] This improves source evidence only. No callback failure, GPU accessibility, or concurrent teardown is executed; no runtime-PM teardown patch is safe until error-aware software/hardware finalization is designed and tested.
