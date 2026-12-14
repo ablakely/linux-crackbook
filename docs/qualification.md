@@ -430,3 +430,17 @@ Follow-up fingerprint review found `scripts/check-static.sh` was in the complete
 ## Switcheroo PM error-path source review
 
 Corrected the earlier description that still said switcheroo ignored route/power failures. The pinned cumulative source now checks the IGD route before GMUX OFF, propagates the original OFF error after successful ON/driver recovery, and leaves the driver suspended and access quarantined with a diagnostic if recovery fails. On resume, failed GMUX ON or PCI readiness prevents `pci_resume_bus()` and AMDGPU resume. Expanded `tests/test-switcheroo-gmux-domain.sh` to assert these production-source control-flow relationships, and wired it into the static suite, resumable fingerprint, and fingerprint inventory regression. The test passed against `build/kunit-source`; full static/shell rerun passed with **38/38**. It does not execute callbacks, inject PM/PCI errors, validate PM-core status under these failures, or establish physical rail state.
+
+
+## Cumulative helper KUnit rerun (2026-12-14)
+
+Revalidated all 41 ordered patches against the pinned Linux 6.18.67 source. `scripts/compare-compiled-source.sh build/runtimepm-pristine build/kunit-source` then verified byte equality for all 36 patch-touched paths in the KUnit fixture. Rebuilt and ran the helper suite with:
+
+```sh
+python3 tools/testing/kunit/kunit.py run --arch x86_64 \
+  --build_dir /home/aaron/projects/linux-crackbook/build/kunit-qemu-r7 \
+  --kunitconfig /home/aaron/projects/linux-crackbook/tests/kunitconfig \
+  --jobs 4 --timeout 180 --summary 'apple-gmux-power-transition.*'
+```
+
+The first invocation used the pristine Linux source tree by mistake; it failed closed because that tree does not define `CONFIG_APPLE_GMUX_KUNIT_TEST`. The corrected invocation used `build/kunit-source`, rebuilt the isolated x86_64 KUnit kernel at four jobs, and passed **14/14** tests under QEMU TCG. Build time was 258.9 seconds, test execution 2.4 seconds. The highest sampled CPU package temperature during the run was 84°C; sampling was periodic, not continuous. Filesystem availability remained 75 GiB. This is helper-level qualification only: the KUnit configuration does not include the production apple-gmux or AMDGPU runtime callbacks, and it does not exercise real GMUX I/O, rail sequencing, DRM close/remove races, or CrackBook hardware. No production kernel/package build, installation, or physical GPU transition occurred.
