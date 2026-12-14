@@ -97,6 +97,24 @@ assert "usec_timeout = 1000000" in send_message and "usec_timeout = 200000" in s
 dpm_disable = body(amd / "pm/legacy-dpm/si_dpm.c", "static void si_dpm_disable(")
 assert "if (!amdgpu_si_is_smc_running(adev))" in dpm_disable
 assert "si_stop_dpm(adev)" in dpm_disable and "si_dpm_stop_smc(adev)" in dpm_disable
+ip_fini = body(device, "static int amdgpu_device_ip_fini(")
+assert "amdgpu_amdkfd_device_fini_sw(adev)" in ip_fini
+assert "for (i = adev->num_ip_blocks - 1; i >= 0; i--)" in ip_fini
+assert "amdgpu_ucode_free_bo(adev)" in ip_fini and "funcs->sw_fini" in ip_fini
+sw_fini_checks = {
+    "amdgpu/gmc_v6_0.c": ("gmc_v6_0_sw_fini", "amdgpu_vm_manager_fini"),
+    "amdgpu/si_ih.c": ("si_ih_sw_fini", "amdgpu_irq_fini_sw"),
+    "amdgpu/si_dma.c": ("si_dma_sw_fini", "amdgpu_ring_fini"),
+    "amdgpu/gfx_v6_0.c": ("gfx_v6_0_sw_fini", "amdgpu_ring_fini"),
+    "amdgpu/uvd_v3_1.c": ("uvd_v3_1_sw_fini", "amdgpu_uvd_sw_fini"),
+    "display/amdgpu_dm/amdgpu_dm.c": ("dm_sw_fini", "amdgpu_bo_free_kernel"),
+    "pm/legacy-dpm/si_dpm.c": ("si_dpm_sw_fini", "flush_work"),
+}
+for relative, (function, operation) in sw_fini_checks.items():
+    text = body(amd / relative, f"static int {function}(")
+    assert operation in text, f"{function} no longer shows reviewed software teardown {operation}"
+uvd_sw_fini = body(amd / "amdgpu/uvd_v3_1.c", "static int uvd_v3_1_sw_fini(")
+assert uvd_sw_fini.index("amdgpu_uvd_suspend(adev)") < uvd_sw_fini.index("amdgpu_uvd_sw_fini(adev)")
 uvd = body(amd / "amdgpu/uvd_v3_1.c", "static int uvd_v3_1_hw_fini(")
 assert "cancel_delayed_work_sync" in uvd and "uvd_v3_1_stop" in uvd
 dm = body(amd / "display/amdgpu_dm/amdgpu_dm.c", "static int dm_hw_fini(")
