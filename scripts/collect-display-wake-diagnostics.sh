@@ -32,6 +32,19 @@ capture() {
 	} >"$out/$name.txt" 2>&1
 }
 
+# sysfs attributes are normally tiny, but driver callbacks can block while a
+# device is unhealthy. Bound both time and bytes so a diagnostic capture can
+# still finish and preserve the surrounding evidence.
+read_sysfs() {
+	local path=$1
+	local status
+	timeout --signal=TERM --kill-after=1s 2s head -c 65536 -- "$path"
+	status=$?
+	if (( status != 0 )); then
+		printf '\n[read failed or timed out: status %d]\n' "$status"
+	fi
+}
+
 {
 	printf 'label=%s\n' "$label"
 	printf 'captured_utc=%s\n' "$stamp"
@@ -56,7 +69,7 @@ capture recent-system-journal timeout 15s journalctl -b --no-pager --since '10 m
 			power/runtime_status power/runtime_suspended_time; do
 			if [[ -r $base/$property ]]; then
 				printf '%s=' "$property"
-				cat "$base/$property"
+				read_sysfs "$base/$property"
 			fi
 		done
 	done
@@ -69,7 +82,7 @@ capture recent-system-journal timeout 15s journalctl -b --no-pager --since '10 m
 		for property in status enabled dpms modes; do
 			if [[ -r $connector/$property ]]; then
 				printf '%s:\n' "$property"
-				cat "$connector/$property"
+				read_sysfs "$connector/$property"
 			fi
 		done
 	done

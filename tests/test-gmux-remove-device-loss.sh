@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-tree=${1:-$root/build/patch-validation}
+tree=${1:-$root/build/kunit-source}
 drv=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 kms=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
 device=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
