@@ -12,6 +12,10 @@ macros=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 amdgpu_header=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 drm_drv=$tree/drivers/gpu/drm/drm_drv.c
 drm_file=$tree/drivers/gpu/drm/drm_file.c
+drm_client_event=$tree/drivers/gpu/drm/drm_client_event.c
+drm_fbdev_client=$tree/drivers/gpu/drm/clients/drm_fbdev_client.c
+drm_fb_helper=$tree/drivers/gpu/drm/drm_fb_helper.c
+drm_client_modeset=$tree/drivers/gpu/drm/drm_client_modeset.c
 vm=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
 vm_gmc=$tree/drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
 userq=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_userq.c
@@ -25,16 +29,16 @@ vce=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
 uvd=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
 irq=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
 irq_header=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.h
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header"; do
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-drv, kms, device, fence, si, macros, drm_drv, drm_file, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd, irq, irq_header = \
+drv, kms, device, fence, si, macros, drm_drv, drm_file, drm_client_event, drm_fbdev_client, drm_fb_helper, drm_client_modeset, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd, irq, irq_header = \
     (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
@@ -170,6 +174,20 @@ sync_unplug = function_body(drm_drv, "static void drm_dev_synchronize_unplug(")
 assert sync_unplug.index("dev->unplugged = true;") < sync_unplug.index("synchronize_srcu(&drm_unplug_srcu);")
 file_free = function_body(drm_file, "void drm_file_free(struct drm_file *file)")
 assert "dev->driver->postclose(dev, file);" in file_free
+lastclose = function_body(drm_file, "static void drm_lastclose(struct drm_device *dev)")
+assert "drm_client_dev_restore(dev, false);" in lastclose
+restore_dispatch = function_body(drm_client_event, "void drm_client_dev_restore(")
+assert "client->funcs->restore(client, force)" in restore_dispatch
+fbdev_restore = function_body(drm_fbdev_client, "static int drm_fbdev_client_restore(")
+assert "drm_fb_helper_restore_fbdev_mode_unlocked(fb_helper, force);" in fbdev_restore
+fb_restore = function_body(drm_fb_helper, "__drm_fb_helper_restore_fbdev_mode_unlocked(")
+assert "drm_client_modeset_commit(&fb_helper->client)" in fb_restore
+client_commit = function_body(drm_client_modeset, "int drm_client_modeset_commit(struct drm_client_dev *client)")
+assert "drm_client_modeset_commit_locked(client)" in client_commit
+client_commit_locked = function_body(drm_client_modeset, "int drm_client_modeset_commit_locked(")
+assert "drm_client_modeset_commit_atomic(client, true, false)" in client_commit_locked
+dm_commit_tail = function_body(dm, "static void amdgpu_dm_atomic_commit_tail(")
+fbdev_restore_unprotected = "amdgpu_device_skip_hw_access" not in dm_commit_tail
 
 assert "dma_fence_wait(vm->last_unlocked, false);" in vm
 assert "dma_fence_wait(vm->last_tlb_flush, false);" in vm
@@ -259,6 +277,11 @@ for release in ("encoder->funcs->destroy(encoder)", "drm_connector_put(connector
     assert release in cleanup, release
 
 print("PASS: failed-resume remove ordering and GMUX release SRCU/completion barrier precede finalization")
+print("PASS: pinned drm_lastclose -> fbdev restore -> AMDGPU atomic commit path is traced")
+if fbdev_restore_unprotected:
+    print("PARTIAL: amdgpu_dm_atomic_commit_tail has no GMUX no-hardware-access guard for a lastclose restore before unplug")
+else:
+    print("PASS: AMDGPU atomic commit tail has an explicit GMUX access-loss guard")
 print("PASS: GMUX access-loss IRQ/IH work is drained and per-IP interrupt callbacks are skipped before teardown")
 print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
 print("PARTIAL: a close already inside the unplug SRCU section can wait on VM fences while removal waits to enter fini_hw and force-complete them; failure interleaving is not executed")

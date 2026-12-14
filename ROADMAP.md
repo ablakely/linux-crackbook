@@ -193,5 +193,5 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Re-read cumulative patch 0024 and exact DRM 6.18.67 unplug/release paths. Correct the earlier audit: GMUX `drm_release()` is held inside DRM unplug SRCU; releases that enter after unplug wait for `gmux_remove_done`.
 - [x] Strengthen `tests/test-gmux-remove-device-loss.sh` to check whole-release ordering and removal completion placement.
-- [ ] Resolve the pre-unplug failure interleaving: `no_hw_access` can be set before unplug is published; a release may enter SRCU and wait for VM fences while removal waits to reach fence force-completion. Audit `drm_lastclose()` client restoration in this interval and develop a tested lifecycle protocol.
+- [ ] Resolve the pre-unplug failure interleaving: `no_hw_access` can be set before unplug is published; a release may enter SRCU and wait for VM fences while removal waits to reach fence force-completion. The exact `drm_lastclose()` → fbdev restore → AMDGPU DM atomic commit path has no GMUX access-loss guard. Develop a tested lifecycle protocol that covers both issues.
 - [x] Focused production-source regression passes. It does not execute the deadlock interleaving; runtime PM remains default-disabled and blocked from physical activation.
