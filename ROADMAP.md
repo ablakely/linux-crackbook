@@ -115,7 +115,8 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 - [x] Add isolated source-refresh manifest generation and ordered patch-drift audit tools with synthetic fixtures; see `docs/arch-kernel-maintenance.md`. They record pinned local inputs but do not fetch moving refs or verify Arch/kernel signatures.
 - [x] Add local promotion-record validation for pinned source/build inputs, package hashes, qualification status, and a separately versioned recovery artifact; test mutation and traversal rejection. This validates metadata only and does not sign, publish, or promote packages.
 - [x] Add detached source-signature verification that pins both the keyring SHA-256 and expected signer fingerprint, snapshots verifier inputs, and fails closed on invalid signatures or signer mismatch. A real local signed-package check and protocol-fixture regressions pass; Arch source signature trust establishment and PKGBUILD evaluation remain open.
-- [ ] Automated Arch LTS update discovery, source-signing key trust establishment, full PKGBUILD evaluation, signed stable/candidate repositories, and repository promotion/rollback fixtures.
+- [x] Add read-only Arch LTS packaging ref discovery. The helper reports `refs/heads/main` as a full commit ID and has malformed/duplicate/wrong-ref/failure fixtures; it does not fetch or establish trust. Live GitLab querying is blocked by DNS/network availability in this environment.
+- [ ] Establish source-signing key trust, evaluate the full PKGBUILD, build signed stable/candidate repositories, and qualify repository promotion/rollback transactions.
 - Signed stable and candidate package repositories.
 - [ ] FaceTime HD camera: source review confirms PR #368 is still open and the proposed clean-room firmware is not established as a complete ISP implementation; the submitter called it a proof of concept after maintainer review. CrackBook's `0000:05:00.0` label lacks numeric IDs and no stream is qualified. Next hardware evidence: read-only `lspci -nnvv -s 0000:05:00.0`; next source gate: accepted maintained driver/firmware provenance. Do not import pending driver code or Apple-extracted firmware. See `docs/facetimehd-camera.md`.
 - Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. The current standard-interface audit is in `docs/kernel-capability-interfaces.md`; a stable eligibility/state ABI remains open. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
@@ -158,3 +159,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Keep the Verde/DCE6 AMDGPU hotplug worker from overlapping GMUX runtime suspend or PCI removal: hold the unplug guard and an active-only runtime-PM reference; skip without waking suspended Radeon (patch 0034).
 - [x] Add a production-source regression, fingerprint/manifests and qualify focused `amdgpu_display.o` compile; source/object/command/config artifacts restored and verified.
 - [ ] Full package build deferred until the remaining callback/lifecycle blockers are resolved. No race execution or physical qualification; automatic external hotplug wake remains unsupported.
+
+# Arch LTS update discovery tooling (2026-12-13)
+
+- [x] Add `scripts/discover-arch-lts-commit.sh` to query the Arch packaging branch and emit the immutable commit as JSON; add regression coverage for success, malformed output, duplicates, wrong ref, and remote failure.
+- [x] Document how discovery feeds the pinned refresh-manifest workflow and its trust limits.
+- [ ] Live ref discovery could not be verified: GitLab DNS resolution failed in this environment. No current upstream commit is claimed. Source signature trust, fetch/PKGBUILD validation, signing, repository publication, and transaction rollback remain open.
+- [x] Shell syntax, static suite, patch-series audit, refresh manifest, discovery fixtures, and applesmc helper fixtures passed. No kernel source or package was changed and no full kernel build was run.
