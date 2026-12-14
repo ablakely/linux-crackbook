@@ -43,6 +43,9 @@ for test in "$root"/tests/test-*.sh; do
 		test-amd-dc-status-mapping.sh|test-amdgpu-delayed-init-pm-order.sh|test-gmux-remove-device-loss.sh|test-gmux-suspend-static-blockers.sh|test-gpu-hda-runtime-link.sh)
 			bash "$test" "$kunit_tree"
 			;;
+		test-verde-failed-fini-inventory.sh)
+			bash "$test" "$pristine_tree"
+			;;
 		test-gmux-*.sh)
 			bash "$test" "$patch_tree"
 			;;
