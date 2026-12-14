@@ -299,3 +299,13 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Rebuild and run `apple-gmux-power-transition` under QEMU TCG with four jobs: **14/14 pass**. The first attempt selected the pristine tree and correctly failed because the test Kconfig symbol was absent; the corrected run used `build/kunit-source`.
 - [x] Record 258.9-second test-kernel rebuild, 2.4-second QEMU execution, highest sampled CPU package temperature 84°C, and 75 GiB free. Temperature sampling was periodic.
 - [ ] These helper tests still exclude production apple-gmux/AMDGPU callback integration. Failed-resume DRM removal/postclose/fence lifetime and active Display Core transition exclusion remain unresolved; no pkgrel-29 full build/package, installation, or physical transition is authorized.
+
+
+## pkgrel 29 source work — fbmem registration lifetime (2026-12-14)
+
+- [x] Backport upstream-accepted fbmem behavior as independent patch 0039; preserve original attribution and record patch SHA-256 in the source manifest.
+- [x] Validate all 42 ordered patches against pinned Linux 6.18.67; patch inventory and source hashes pass.
+- [x] Add regression for ignored post-registration fbcon takeover error while preserving earlier error propagation.
+- [x] Focused `fbmem.o` compile completed with four jobs; CPU package sample 68°C; 75 GiB free. This was not a full kernel/module build or package.
+- [x] Full shell suite 39/39 and static suite passed; shell syntax and `makepkg --printsrcinfo` passed.
+- [ ] Failed-resume DRM/fence/scheduler lifetime, in-flight Display Core exclusion, practical Radeon idle eligibility, production callback execution, real revision-2 recovery payload, and physical qualification remain open. Do not build or activate pkgrel 29 until source safety blockers close.
