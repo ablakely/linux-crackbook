@@ -211,3 +211,8 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Extend the pinned-source regression for the mapping error, diagnostic, and fallback cleanup; retain verification of framebuffer unregister ordering.
 - [x] Validate all 36 patches cumulatively, pass strict checkpatch, static/shell/source-metadata checks, and compile `fbcon.o` with four jobs. Restore and verify the retained pkgrel-6 source/object/config artifacts.
 - [ ] Full pkgrel-26 build/package remains deferred. Runtime-PM failed-resume release races and Display Core transition barriers are unresolved; the fbcon patch also awaits upstream review and physical console qualification.
+
+## Failed-resume fence-access audit update (2026-12-13)
+
+- [x] Trace the exact GMUX-loss `fini_hw` path into `amdgpu_fence_driver_hw_fini()`, `amdgpu_fence_driver_force_completion()`, UVD Verde fence backing storage, and TTM kernel mapping. Extend the production-source regression to assert the force-complete-before-timer-delete order and possible VRAM I/O mapping.
+- [ ] Replace unsafe ring-memory fence completion only after a scheduler stop/cancel protocol preserves pending job, BO, and VM cleanup ownership. The existing close/remove fence deadlock means simply moving force completion earlier is not safe. This is an additional runtime-PM blocker; no hardware transition or full candidate build is allowed.
