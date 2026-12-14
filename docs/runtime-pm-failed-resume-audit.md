@@ -57,7 +57,7 @@ The static regression now checks the reverse software-finalization path and thes
 | Kernel and package build | Pkgrel 6 is the latest fully built/inspected candidate; pkgrel 29 patch 0039 has focused `fbmem.o` compilation only | No pkgrel 7–29 full candidate build/package; no physical behavior is inferred from focused compilation |
 | Hardware graphics | Owner qualified pkgrel 2 Intel Retina + Radeon PRIME, and simultaneous HDMI steady state; the dual-display wake failure and cable artifact are separate records | No Radeon runtime suspend/resume, no display-wake fix, and no current source candidate boot |
 
-There is currently no test that executes the production AMDGPU/GMUX runtime-PM callback path. Source tests parse and assert production control flow; helper KUnit tests exercise shared policy helpers using synthetic callback operations. Treat the table's evidence according to those boundaries.
+There is currently no test that executes the production AMDGPU/GMUX runtime-PM callback path. Source tests parse and assert production control flow; helper KUnit tests exercise shared policy helpers using synthetic callback operations. Treat the table's test evidence according to those boundaries.
 
 ## System-sleep callback failure unwind (source review)
 
