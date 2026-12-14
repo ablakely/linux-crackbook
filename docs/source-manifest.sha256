@@ -42,3 +42,4 @@ fc4525901142589d4bf7d2b8d1bc474647bff879e610147cd3498eca935a2289  0001-add-sysct
 a1f88f908f6fc78f3b77d452434d2274589df7b4488b4b0f1800512311fcdd02  patches/0036-amdgpu-dm-display-validation-context.patch
 c435e68c01634bf91230cd149bfb651f4c8c8c4045afb31d4db2047abdea7a8a  patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
 a2993dac093613f792e1f173459e6e473f13b7681a80e9c5890fffa07c03662b  patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
+a58a731c29783b9b8146fa95f75a0146205ad4f0ca78514c061bff3a245bb39c  patches/0039-fbmem-ignore-fbcon-takeover-failure.patch
