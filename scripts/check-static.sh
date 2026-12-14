@@ -61,6 +61,7 @@ grep -Fq 'pkgbase=linux-crackbook' "$pkg"
 grep -Fq 'linux-crackbook-headers' "$pkg" || grep -Fq '"$pkgbase-headers"' "$pkg"
 grep -Fq 'fbcon_for_each_registered_fb(i)' \
 	"$root/patches/0021-fbcon-select-registered-handoff.patch"
+"$root/tests/test-fbcon-registered-handoff.sh"
 grep -Fq 'amdgpu_device_skip_hw_access(adev)' \
 	"$root/patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch"
 grep -Fq 'GPU access unavailable; skipping KMS hardware shutdown' \
