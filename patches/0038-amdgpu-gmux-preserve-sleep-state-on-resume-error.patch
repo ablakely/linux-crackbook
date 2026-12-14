@@ -1,0 +1,35 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 38/38] drm/amdgpu: retain GMUX sleep state after failed resume
+
+Keep AMDGPU's S3/S0ix bookkeeping set in GMUX mode when
+amdgpu_device_resume() returns an error. The device resume path retains
+in_suspend on these failures, so clearing the wrapper's sleep marker would
+misrepresent the driver's incomplete recovery state. Preserve historical
+behavior for non-GMUX devices and successful resumes.
+
+This does not change PM core's is_suspended bookkeeping or make a failed
+resume safe for further GPU access. The GMUX callback remains quarantined;
+callback execution and hardware recovery need qualification.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+---
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -2773,10 +2773,13 @@
+ 		adev->no_hw_access = true;
+ 
+ 	r = amdgpu_device_resume(drm_dev, true);
+-	if (amdgpu_acpi_is_s0ix_active(adev))
+-		adev->in_s0ix = false;
+-	else
+-		adev->in_s3 = false;
++	/* Keep the suspended-state marker when GMUX resume failed. */
++	if (!r || adev->pm.rpm_mode != AMDGPU_RUNPM_GMUX) {
++		if (amdgpu_acpi_is_s0ix_active(adev))
++			adev->in_s0ix = false;
++		else
++			adev->in_s3 = false;
++	}
+ 	return r;
+ }
+ 
