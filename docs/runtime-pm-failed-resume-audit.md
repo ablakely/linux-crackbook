@@ -20,6 +20,14 @@ Do not add a blanket skip of IP finalization: it can strand IRQ, ring, display, 
 | Kernel and package build | Full pkgrel 6 kernel/modules and headers packages were built and inspected; later source checkpoints have focused object compilation only | Later pkgrel 7–23 as full candidates, or any hardware behavior |
 | Hardware graphics | Owner qualified pkgrel 2 hybrid graphics and PRIME; display-wake and HDMI cable symptoms are separately recorded | Runtime Radeon suspend/resume or any current source candidate boot |
 
+## System-sleep callback failure unwind (source review)
+
+Pinned Linux 6.18.67 PM-core review confirms that `dpm_suspend()` moves each device to `dpm_suspended_list` before invoking its system-suspend callback. On a callback error, the remaining prepared devices are moved to that list as well; `dpm_resume()` subsequently invokes device resume callbacks. System suspend routes `dpm_suspend_start(PMSG_SUSPEND)` failure through platform recovery and `dpm_resume_end(PMSG_RESUME)`. Hibernation routes `dpm_suspend(PMSG_FREEZE)` failure through `dpm_resume(PMSG_RECOVER)`. The AMDGPU GMUX callbacks preserve their active-client veto and return the error from `amdgpu_device_suspend()`.
+
+This closes a source-review question about whether the PM core abandons already-visited devices after a suspend callback error. It does **not** establish that AMDGPU's partially completed IP suspend can be safely reversed by its resume/thaw callback, that all `in_suspend`/S0ix/S3 state is consistent on every failure point, or that a callback succeeds under injected faults. Production callbacks and failure interleavings remain unexecuted; the forced-removal, fence, and Display Core barriers elsewhere in this audit remain blockers.
+
+`tests/test-gmux-system-sleep-pm-unwind.sh` checks the relevant control flow in both the patched AMDGPU source and the full pinned PM-core source tree. It is a source-order regression only.
+
 Source-parsing tests guard callback wiring; they are not callback execution. Physical runtime PM, PCI restoration, PRIME wake while suspended, audio, external displays, system sleep, and failure recovery remain unqualified.
 
 ## Close call path
