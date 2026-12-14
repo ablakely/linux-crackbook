@@ -4,6 +4,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
+"$root/tests/test-patch-inventory-consistency.sh"
 "$root/tests/test-detached-signature.sh"
 "$root/tests/test-discover-arch-lts-commit.sh"
 bash "$root/tests/test-pacman-repository-channels.sh"
