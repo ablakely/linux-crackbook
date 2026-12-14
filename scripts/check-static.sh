@@ -105,7 +105,7 @@ if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_statu
 fi
 if [[ -s "$root/build/runtimepm-pristine/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c" ]]; then
 	"$root/tests/test-amdgpu-display-runpm-ref-count.sh" "$root/build/runtimepm-pristine"
-	"$root/tests/test-verde-failed-fini-inventory.sh" "$root/build/runtimepm-pristine"
+	bash "$root/tests/test-verde-failed-fini-inventory.sh" "$root/build/runtimepm-pristine"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/clients/drm_fbdev_client.c" ]]; then
 	"$root/tests/test-gmux-suspend-static-blockers.sh" "$root/build/kunit-source"
