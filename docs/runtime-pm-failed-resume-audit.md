@@ -10,6 +10,23 @@ In the GMUX access-loss branch, amdgpu_device_fini_hw() skips clock/power ungati
 
 Do not add a blanket skip of IP finalization: it can strand IRQ, ring, display, and IP software resources or violate assumptions in later sw_fini. Do not infer success from default values returned by quarantined MMIO wrappers. A safe change needs per-block semantics that preserve software teardown while preventing hardware operations after uncertainty, plus transition/removal synchronization and production-path fault/concurrency tests. No such patch is justified by current evidence. This remains a source-level blocker for every physical runtime-PM transition.
 
+### Exact CHIP_VERDE finalizer inventory (Linux 6.18.67)
+
+The `si_set_ip_blocks()` CHIP_VERDE branch registers SI common, GMC v6, SI IH, GFX v6, SI DMA, SI SMU, Display Core when configured and supported, and UVD 3.1. VCE is explicitly not registered. This inventory is configuration-dependent for the display block; it is not an inventory of every possible Verde configuration.
+
+| Block / callback | Pinned-source operation in `hw_fini` | Classification after uncertain GMUX power loss |
+| --- | --- | --- |
+| SI common / `si_common_hw_fini()` | Returns 0 without touching device state | Software-only no-op |
+| GMC v6 / `gmc_v6_0_hw_fini()` | Drops the VM-fault IRQ reference and calls `gmc_v6_0_gart_disable()` | Hardware-facing; IRQ callback and GART register programming cannot be assumed safe |
+| SI IH / `si_ih_hw_fini()` | Calls `si_ih_irq_disable()` | Hardware-facing interrupt-controller register operations |
+| GFX v6 / `gfx_v6_0_hw_fini()` | Disables CP, stops RLC, finalizes power-gating state | Hardware-facing engine and register operations |
+| SI DMA / `si_dma_hw_fini()` | Calls `si_dma_stop()` | Hardware-facing DMA engine stop and register operations |
+| SI SMU / `si_dpm_hw_fini()` | If DPM is enabled, calls `si_dpm_disable()` | Hardware-facing SMC/register and clock/power operations |
+| Display Core / `dm_hw_fini()` | Releases I2C devres, finalizes HPD and IRQ, then calls `amdgpu_dm_fini()` | Mixed: HPD/IRQ teardown has hardware-facing paths; `amdgpu_dm_fini()` drains/releases software state but also destroys DC/DMUB and driver objects whose full device-loss semantics are not established |
+| UVD 3.1 / `uvd_v3_1_hw_fini()` | Cancels delayed idle work, reads `mmUVD_STATUS`, may call `uvd_v3_1_stop()` | Mixed: work cancellation is software-side; status read and conditional stop are hardware-facing |
+
+This table strengthens the earlier finding: even if Display Core teardown were made readiness-aware, the generic reverse-order `amdgpu_device_ip_fini_early()` loop still invokes multiple other hardware callbacks. `si_common_hw_fini()` being a no-op does not make the loop safe. The callbacks are registered in SI source, while their implementations live in distinct IP files; review and tests must follow both sides. The test added with this audit checks this selected-device registration and the direct `hw_fini` operation shape. It does not execute callbacks, establish that wrapper macros block all indirect access, or prove electrical state.
+
 ## Qualification coverage matrix
 
 | Area | Current evidence | What it does not qualify |
