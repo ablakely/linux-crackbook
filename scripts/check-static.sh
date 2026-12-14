@@ -80,6 +80,9 @@ grep -Fq 'skipping interrupt disable callbacks' \
 	"$root/patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
+if [[ -s "$root/build/kunit-source/drivers/gpu/vga/vga_switcheroo.c" ]]; then
+	bash "$root/tests/test-switcheroo-gmux-domain.sh" "$root/build/kunit-source"
+fi
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
 	bash "$root/tests/test-gmux-indexed-locking.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-suspend-rollback-error.sh" "$root/build/patch-validation"
