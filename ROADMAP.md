@@ -317,3 +317,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Added `tests/test-verde-failed-fini-inventory.sh` to check the production registration and reviewed callback operation shape, and included the test in static checks, the full runner, and completed/resumable build fingerprints.
 - [x] `scripts/check-static.sh` passed; the complete shell regression suite passed **40/40**. Peak observed CPU package temperature after source tests: 59°C; free space: 75 GiB. No compile was needed or run.
 - [ ] This is a static inventory only. Callback execution, transition/removal races, PCI/rail state and physical runtime PM remain unqualified. The failure-safe teardown design is still open; do not build or activate pkgrel 29 runtime PM until the blocker closes.
+
+
+### Finalizer ordering and error bookkeeping follow-up
+
+- [x] Extended the cumulative-source regression to assert the early-fini → KFD/userqueue → SMU shutdown → reverse hardware-fini order and the generic `hw_fini` wrapper's error handling.
+- [x] Confirmed the Verde order starts with SI DPM shutdown before the reverse walk, then UVD, Display Core, SI DMA, GFX, IH, GMC and SI common. The wrapper currently logs callback errors but unconditionally clears `status.hw`, so that flag cannot prove a finalizer succeeded.
+- [ ] This improves source evidence only. No callback failure, GPU accessibility, or concurrent teardown is executed; no runtime-PM teardown patch is safe until error-aware software/hardware finalization is designed and tested.
