@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-src=${1:?usage: test-gmux-pci-resume-quiesce.sh cumulative-source-tree}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+src=${1:-$root/build/patch-validation}
 header="$src/include/linux/apple-gmux.h"
 drv="$src/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c"
 test_src="$src/lib/kunit/apple-gmux-power-test.c"
