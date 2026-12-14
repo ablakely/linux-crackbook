@@ -2,7 +2,7 @@
 
 pkgbase=linux-crackbook
 pkgver=6.18.67
-pkgrel=28
+pkgrel=29
 pkgdesc='LTS Linux'
 url='https://github.com/ablakely/linux-crackbook'
 arch=(
@@ -78,6 +78,7 @@ source=(
   patches/0036-amdgpu-dm-display-validation-context.patch
   patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
   patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
+  patches/0039-fbmem-ignore-fbcon-takeover-failure.patch
 )
 source_x86_64=(config.x86_64)
 validpgpkeys=(
@@ -127,6 +128,7 @@ sha256sums=(
   'a1f88f908f6fc78f3b77d452434d2274589df7b4488b4b0f1800512311fcdd02'
   'c435e68c01634bf91230cd149bfb651f4c8c8c4045afb31d4db2047abdea7a8a'
   'a2993dac093613f792e1f173459e6e473f13b7681a80e9c5890fffa07c03662b'
+  'a58a731c29783b9b8146fa95f75a0146205ad4f0ca78514c061bff3a245bb39c'
 )
 sha256sums_x86_64=('97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c')
 b2sums_x86_64=('badfee7e003f51cf65fff32dbc138f1e3d39693784c934febb0223228bed72a402e0a56e37f612068caddd874d179ee0ce370a894a004c3852dc0ceb0555088a')
