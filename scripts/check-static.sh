@@ -93,6 +93,9 @@ fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
 	"$root/tests/test-amd-dc-status-mapping.sh" "$root/build/kunit-source"
 fi
+if [[ -s "$root/build/runtimepm-pristine/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c" ]]; then
+	"$root/tests/test-amdgpu-display-runpm-ref-count.sh" "$root/build/runtimepm-pristine"
+fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/clients/drm_fbdev_client.c" ]]; then
 	"$root/tests/test-gmux-suspend-static-blockers.sh" "$root/build/kunit-source"
 fi
