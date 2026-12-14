@@ -31,6 +31,21 @@ The call order further matters: `amdgpu_device_ip_fini_early()` first calls ever
 
 The SI DPM callback has an additional no-access interaction. The patched common `amdgpu_device_rreg()` returns zero when `amdgpu_device_skip_hw_access()` is true. Verde's `si_smc_rreg()` uses that helper, and `amdgpu_si_is_smc_running()` treats reset and clock fields both reading zero as **running**. Thus the SI DPM fini path may enter `si_dpm_disable()` after access quarantine, issue SMC commands whose writes are discarded, and poll the guarded zero response up to 200 ms or 1 s per command before warning. Several DPM shutdown helpers do not propagate every such response, while the generic finalizer wrapper also clears the IP hardware-status flag. Source review shows these accesses go through guarded register helpers; it does not show an unguarded MMIO path here. The concern is false hardware-state inference, pointless bounded waits, incomplete shutdown reporting, and software state being advanced while the SMC is unreachable. Do not “fix” this by removing SI DPM teardown unconditionally: if Radeon power remains on after a failed transition, fan/thermal control may still matter. This needs a readiness-aware policy that preserves the known-on removal path and distinguishes inaccessible/unknown hardware.
 
+### Later software finalization and retained-resource dependencies
+
+`amdgpu_device_ip_fini()` runs after the hardware-finalization phase and walks initialized blocks in reverse order. Before individual GMC `sw_fini`, it also frees common firmware BOs, static CSA, writeback/scratch/IB/seq64 state, and doorbell mappings. The target block callbacks then release:
+
+| Block | Pinned `sw_fini` work | Device-loss implication |
+| --- | --- | --- |
+| SI DPM | Flushes thermal work and frees DPM software state | Producer drain and software release; must follow the earlier uncertain SMC shutdown without claiming fan/power state changed |
+| UVD | `amdgpu_uvd_suspend()` (a no-op in this source), then destroys a scheduler entity, releases VCPU/IB BOs, finalizes rings, and releases firmware | May wait on scheduler/fence/TTM resource lifetimes; not just a firmware free |
+| Display Core | Frees a DMUB backing BO, DMUB service state, and firmware allocations | Mixed software and TTM cleanup; DC/workqueue/device-loss ordering remains unproven |
+| SI DMA and GFX | Finalizes rings; GFX also frees RLC allocations and firmware | CPU-side teardown calls, but ring/job/fence and BO backing lifetime must be reconciled before these objects are freed |
+| SI IH | Finalizes software IRQ state | Requires host IRQ/work quiescence first; hardware interrupt disable is a separate earlier operation |
+| GMC | Force-releases GEM handles, finalizes VM manager, frees GART table and BO state, releases firmware | Depends on DRM file lifetime, VM fences, TTM reservation fences, and deferred BO release; must not race postclose |
+
+The static regression now checks the reverse software-finalization path and these representative resource-release entry points in addition to `hw_fini`. That does not execute the scheduler/entity, fence, TTM, or file-release paths. The existing SRCU/VM-fence close/remove cycle remains unresolved; this inventory does not justify skipping any `sw_fini` callback or forcing fence completion early.
+
 ## Qualification coverage matrix
 
 | Area | Current evidence | What it does not qualify |
