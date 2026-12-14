@@ -52,6 +52,7 @@ patches=(
   patches/0036-amdgpu-dm-display-validation-context.patch
   patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
   patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
+  patches/0039-fbmem-ignore-fbcon-takeover-failure.patch
 )
 hash_build_objects() {
 	(
@@ -96,8 +97,8 @@ if [[ $mode == record-resume || $mode == verify-resume ]]; then
   {
     cd "$root"
     sha256sum PKGBUILD PKGBUILD.arch config.x86_64 docs/source-manifest.sha256 \
-      scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh scripts/run-tests.sh \
-      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh tests/test-amdgpu-delayed-init-pm-order.sh tests/test-gmux-system-sleep-pm-unwind.sh tests/test-patch-inventory-consistency.sh tests/test-build-jobs-cap.sh tests/test-gmux-suspend-stage.sh tests/test-gmux-indexed-locking.sh \
+      scripts/build-packages.sh scripts/build-fingerprint.sh scripts/validate-source.sh scripts/run-tests.sh scripts/check-static.sh \
+      scripts/compare-compiled-source.sh tests/test-gmux-vrr-work-drain.sh tests/test-gmux-vrr-suspend-drain.sh tests/test-gmux-dm-irq-lifetime.sh tests/test-gmux-hpd-work-reference.sh tests/test-amdgpu-delayed-init-pm-order.sh tests/test-gmux-system-sleep-pm-unwind.sh tests/test-patch-inventory-consistency.sh tests/test-build-jobs-cap.sh tests/test-gmux-suspend-stage.sh tests/test-gmux-indexed-locking.sh tests/test-switcheroo-gmux-domain.sh \
       dist/linux-6.18.67.tar.xz "${patches[@]}"
     cd "$src"
     sha256sum "${resume_artifacts[@]}" "${patched[@]}"
@@ -135,7 +136,7 @@ current="$root/build/completed-build.current"
     tests/test-grub-entry-generator.sh tests/test-acpi-pr3-script.sh \
     tests/test-recovery-package-coexistence.sh \
     tests/test-applesmc-charge-key-helper.sh \
-    tests/test-gmux-suspend-rollback-error.sh tests/test-gmux-indexed-locking.sh \
+      tests/test-gmux-suspend-rollback-error.sh tests/test-gmux-indexed-locking.sh \
     tests/test-gmux-open-file-gate.sh \
     dist/linux-6.18.67.tar.xz "${patches[@]}"
   cd "$src"
