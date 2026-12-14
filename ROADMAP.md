@@ -261,3 +261,11 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Update the PM-core unwind regression to verify the production wrapper and preserve the generic-PM partial finding.
 - [x] Validate 41 ordered patches, hashes/manifests, package metadata, full static suite, strict checkpatch, and focused `amdgpu_drv.o` compile at four-job maximum; restore source/object and pkgrel-6 generated configuration from preserved headers staging. Peak sampled package temperature was 67°C; 76 GiB free.
 - [ ] No full pkgrel-28 kernel build/package. PM-core state divergence, failed-resume teardown, active Display Core callback exclusion, practical idle eligibility, and physical qualification remain open.
+
+## Regression-suite reproducibility follow-up (2026-12-13)
+
+- [x] Add `scripts/run-tests.sh` to execute all 37 shell regressions sequentially with explicit source fixtures and isolated iASL discovery.
+- [x] Correct standalone defaults for the DM worker, DM IRQ lifetime, PCI resume-quiesce, and Radeon HPD work source tests; the maintained cumulative source fixtures differ by patch stage and must be selected deliberately.
+- [x] Run the complete shell suite: 37/37 passed. Run `scripts/check-static.sh`: passed. Re-run the QEMU TCG `apple-gmux-power-transition` suite: 14/14 passed.
+- [x] Refresh the 41-patch cumulative source validation against pinned Linux 6.18.67; all ordered patches apply.
+- [ ] These are source/helper regressions only. Failed-resume DRM teardown, Display Core transition exclusion, PM-core resume bookkeeping, practical suspend eligibility, and physical GMUX/PCI power qualification remain unresolved; do not build or activate pkgrel 29 until source safety blockers close.
