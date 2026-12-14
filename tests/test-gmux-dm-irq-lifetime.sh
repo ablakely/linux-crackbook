@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-src=${1:?usage: test-gmux-dm-irq-lifetime.sh cumulative-source-tree}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+src=${1:-$root/build/patch-validation}
 file="$src/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c"
 [[ -s $file ]] || { echo "missing production DM IRQ source: $file" >&2; exit 2; }
 python3 - "$file" <<'PY'
