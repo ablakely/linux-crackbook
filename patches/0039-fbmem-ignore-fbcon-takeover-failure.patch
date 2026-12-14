@@ -1,0 +1,43 @@
+From: YuanZhe Liu <25031212351@stu.xidian.edu.cn>
+Subject: [PATCH] fbmem: don't fail registration when fbcon cannot take over
+
+The framebuffer has already been installed in registered_fb[] before fbcon
+takes over the console. A failed fbcon takeover must not be returned as a
+framebuffer registration failure, because drivers may then free an fb_info
+that remains registered.
+
+Backport the upstream fbdev fix to Linux 6.18.67.
+
+Fixes: 97b67986f145 ("fbcon: call fbcon_fb_(un)registered directly")
+Cc: stable@vger.kernel.org
+Co-developed-by: Bin Yu <byu@xidian.edu.cn>
+Signed-off-by: Bin Yu <byu@xidian.edu.cn>
+Co-developed-by: Cheng Wen <wencheng@xidian.edu.cn>
+Signed-off-by: Cheng Wen <wencheng@xidian.edu.cn>
+Signed-off-by: YuanZhe Liu <25031212351@stu.xidian.edu.cn>
+
+Upstream reference: Message-ID <20261206160801.17630-1-25031212351@stu.xidian.edu.cn>
+Upstream v4 posted 2026-12-06; maintainer-tree application acknowledged 2026-12-09.
+
+---
+ drivers/video/fbdev/core/fbmem.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+--- a/drivers/video/fbdev/core/fbmem.c
++++ b/drivers/video/fbdev/core/fbmem.c
+@@ -522,13 +522,14 @@
+ 		struct fb_event event;
+ 		event.info = fb_info;
+ 		fb_notifier_call_chain(FB_EVENT_FB_REGISTERED, &event);
+ 	}
+ #endif
+ 
+-	return fbcon_fb_registered(fb_info);
++	fbcon_fb_registered(fb_info);
++	return 0;
+ }
+ 
+ static void unbind_console(struct fb_info *fb_info)
+ {
+ 	int i = fb_info->node;
+ 

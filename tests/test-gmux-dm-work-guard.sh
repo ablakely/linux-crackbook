@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-tree=${1:-$root/build/kunit-source}
+tree=${1:-$root/build/patch-validation}
 source="$tree/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c"
 [[ -s $source ]] || { echo "Display Core worker source missing: $source" >&2; exit 2; }
 python3 - "$source" <<'PY'

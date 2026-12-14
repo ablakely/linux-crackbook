@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+bash -n "$root/scripts/run-tests.sh"
 gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
+"$root/tests/test-patch-inventory-consistency.sh"
+"$root/tests/test-build-jobs-cap.sh"
 "$root/tests/test-detached-signature.sh"
 "$root/tests/test-discover-arch-lts-commit.sh"
 bash "$root/tests/test-pacman-repository-channels.sh"
 grep -Fq 'vupdate_workqueue' "$root/patches/0031-amdgpu-dm-drain-vrr-offload-work.patch"
 grep -Fq 'flush_workqueue(dm->vupdate_workqueue)' "$root/patches/0032-amdgpu-dm-flush-vrr-before-d3.patch"
+grep -Fq 'fbcon_fb_registered(fb_info);' "$root/patches/0039-fbmem-ignore-fbcon-takeover-failure.patch"
 grep -Fq 'static bool force_igd;' "$gmux"
 grep -Fq 'module_param(force_igd, bool, 0444);' "$gmux"
 grep -Fq 'DMI_SYS_VENDOR, "Apple Inc."' "$gmux"
@@ -77,11 +81,17 @@ grep -Fq 'skipping interrupt disable callbacks' \
 	"$root/patches/0027-amdgpu-gmux-skip-irq-disable-callbacks-after-access-loss.patch"
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
+if [[ -s "$root/build/kunit-source/drivers/gpu/vga/vga_switcheroo.c" ]]; then
+	bash "$root/tests/test-switcheroo-gmux-domain.sh" "$root/build/kunit-source"
+fi
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
+	bash "$root/tests/test-fbmem-ignore-fbcon-error.sh" "$root/build/patch-validation"
+	bash "$root/tests/test-gmux-indexed-locking.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-suspend-rollback-error.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-open-file-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-internal-client-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-system-sleep-gate.sh" "$root/build/patch-validation"
+	bash "$root/tests/test-gmux-system-sleep-pm-unwind.sh" "$root/build/patch-validation" "$root/build/runtimepm-pristine"
 	"$root/tests/test-gmux-dm-irq-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-dm-work-guard.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-dm-async-work-guard.sh" "$root/build/patch-validation"
@@ -95,6 +105,7 @@ if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_statu
 fi
 if [[ -s "$root/build/runtimepm-pristine/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c" ]]; then
 	"$root/tests/test-amdgpu-display-runpm-ref-count.sh" "$root/build/runtimepm-pristine"
+	bash "$root/tests/test-verde-failed-fini-inventory.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/clients/drm_fbdev_client.c" ]]; then
 	"$root/tests/test-gmux-suspend-static-blockers.sh" "$root/build/kunit-source"
@@ -106,3 +117,5 @@ bash "$root/tests/test-gmux-dm-irq-lifetime.sh" "$root/build/patch-validation"
 bash "$root/tests/test-gmux-hpd-work-reference.sh" "$root/build/patch-validation"
 
 bash "$root/tests/test-gmux-pci-resume-quiesce.sh" "$root/build/patch-validation"
+bash "$root/tests/test-amdgpu-delayed-init-pm-order.sh" "$root/build/kunit-source"
+bash "$root/tests/test-gmux-suspend-stage.sh" "$root/build/patch-validation"

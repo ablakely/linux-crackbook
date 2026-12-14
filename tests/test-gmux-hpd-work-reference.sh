@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-src=${1:?usage: test-gmux-hpd-work-reference.sh cumulative-source-tree}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+src=${1:-$root/build/patch-validation}
 file="$src/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c"
 [[ -s $file ]] || { echo "missing AMDGPU display source: $file" >&2; exit 2; }
 python3 - "$file" <<'PY'

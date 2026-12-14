@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-tree=${1:-$root/build/patch-validation}
+tree=${1:-$root/build/kunit-source}
 drv=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 kms=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_kms.c
 device=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
@@ -25,20 +25,24 @@ dc=$tree/drivers/gpu/drm/amd/display/dc/core/dc.c
 mode_config=$tree/drivers/gpu/drm/drm_mode_config.c
 csa=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_csa.c
 seq64=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_seq64.c
+object=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_object.c
+ttm_util=$tree/drivers/gpu/drm/ttm/ttm_bo_util.c
 vce=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_vce.c
 uvd=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_uvd.c
 irq=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c
 irq_header=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_irq.h
-for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header"; do
+sched=$tree/drivers/gpu/drm/scheduler/sched_main.c
+job=$tree/drivers/gpu/drm/amd/amdgpu/amdgpu_job.c
+for file in "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$csa" "$seq64" "$object" "$ttm_util" "$vce" "$uvd" "$irq" "$irq_header" "$sched" "$job"; do
 	[[ -s $file ]] || { echo "required production source missing: $file" >&2; exit 2; }
 done
 
-python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$vce" "$uvd" "$irq" "$irq_header" <<'PY'
+python3 - "$drv" "$kms" "$device" "$fence" "$si" "$macros" "$drm_drv" "$drm_file" "$drm_client_event" "$drm_fbdev_client" "$drm_fb_helper" "$drm_client_modeset" "$vm" "$vm_gmc" "$userq" "$dm" "$dm_irq" "$dc" "$mode_config" "$amdgpu_header" "$csa" "$seq64" "$object" "$ttm_util" "$vce" "$uvd" "$irq" "$irq_header" "$sched" "$job" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-drv, kms, device, fence, si, macros, drm_drv, drm_file, drm_client_event, drm_fbdev_client, drm_fb_helper, drm_client_modeset, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, vce, uvd, irq, irq_header = \
+drv, kms, device, fence, si, macros, drm_drv, drm_file, drm_client_event, drm_fbdev_client, drm_fb_helper, drm_client_modeset, vm, vm_gmc, userq, dm, dm_irq, dc, mode_config, amdgpu_header, csa, seq64, object_source, ttm_util, vce, uvd, irq, irq_header, scheduler, job_source = \
     (Path(p).read_text() for p in sys.argv[1:])
 
 remove_start = drv.index("amdgpu_pci_remove(struct pci_dev *pdev)")
@@ -107,6 +111,46 @@ def function_body(source, signature):
             if depth == 0:
                 return source[opening:pos + 1]
     raise AssertionError(f"unterminated function: {signature}")
+
+fence_hw_fini = function_body(fence, "void amdgpu_fence_driver_hw_fini(")
+force_completion = function_body(fence, "void amdgpu_fence_driver_force_completion(")
+assert fence_hw_fini.index("amdgpu_fence_driver_force_completion(ring, NULL)") < fence_hw_fini.index("timer_delete_sync(&ring->fence_drv.fallback_timer)")
+assert "amdgpu_fence_write(ring" in force_completion
+assert "amdgpu_fence_process(ring)" in force_completion
+fence_write = function_body(fence, "static void amdgpu_fence_write(")
+assert "drv->cpu_addr" in fence_write
+uvd_init = function_body(uvd, "int amdgpu_uvd_sw_init(")
+assert "adev->uvd.address_64_bit =" in uvd_init
+assert "vcpu_bo_domain = AMDGPU_GEM_DOMAIN_VRAM" in uvd_init
+assert "vcpu_bo_domain |= AMDGPU_GEM_DOMAIN_GTT" in uvd_init
+assert "amdgpu_bo_create_kernel(adev, bo_size" in uvd_init
+bo_kmap = function_body(object_source, "int amdgpu_bo_kmap(")
+assert "ttm_bo_kmap(&bo->tbo" in bo_kmap
+ttm_kmap = function_body(ttm_util, "int ttm_bo_kmap(")
+assert "if (!res->bus.is_iomem)" in ttm_kmap
+assert "ttm_bo_ioremap(bo, offset, size, map)" in ttm_kmap
+
+# The pinned scheduler teardown is not a safe lost-hardware cancellation path:
+# stop() can wait for a hardware-dependent finished fence, fini() only drains
+# pending jobs when cancel_job exists, and the AMDGPU backend has no callback.
+stop_sched = function_body(scheduler, "void drm_sched_stop(")
+assert "dma_fence_wait(&s_job->s_fence->finished, false)" in stop_sched
+fini_sched = function_body(scheduler, "void drm_sched_fini(")
+assert "if (sched->ops->cancel_job)" in fini_sched
+cancel_rest = function_body(scheduler, "static void drm_sched_cancel_remaining_jobs(")
+assert "sched->ops->cancel_job(job)" in cancel_rest
+amdgpu_ops = job_source[job_source.index("const struct drm_sched_backend_ops amdgpu_sched_ops ="):]
+amdgpu_ops = amdgpu_ops[:amdgpu_ops.index("};")]
+assert ".run_job = amdgpu_job_run" in amdgpu_ops
+assert ".free_job = amdgpu_job_free_cb" in amdgpu_ops
+assert ".cancel_job" not in amdgpu_ops
+
+stop_all = function_body(job_source, "void amdgpu_job_stop_all_jobs_on_sched(")
+assert "dma_fence_signal(&s_fence->finished)" in stop_all
+assert "drm_sched_stop(" not in stop_all
+assert "drm_sched_wqueue_stop(" not in stop_all
+assert "cancel_work_sync" not in stop_all
+
 
 irq_entry = function_body(irq, "static irqreturn_t amdgpu_irq_handler(")
 assert irq_entry.index("amdgpu_device_skip_hw_access(adev)") < irq_entry.index("amdgpu_ih_process(")
@@ -284,7 +328,9 @@ else:
     print("PASS: AMDGPU atomic commit tail has an explicit GMUX access-loss guard")
 print("PASS: GMUX access-loss IRQ/IH work is drained and per-IP interrupt callbacks are skipped before teardown")
 print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
-print("PARTIAL: a close already inside the unplug SRCU section can wait on VM fences while removal waits to enter fini_hw and force-complete them; failure interleaving is not executed")
+print("PARTIAL: close/remove can deadlock on VM fences before fini_hw; its later force-completion path is not safe to move earlier without scheduler and backing-memory lifetime proof")
+print("PARTIAL: GMUX access-loss fini_hw still uses fence cpu_addr in force_completion before deleting the fallback timer; Verde UVD fences can map VRAM through TTM I/O mapping")
+print("PARTIAL: DRM scheduler stop waits for hardware-dependent job completion; fini cancels pending jobs only with backend cancel_job, which AMDGPU does not provide. Emergency reset fence signaling is not a teardown/cancellation barrier")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
 print("PARTIAL: HPD/DM IRQ disable and dispatch return before DC register accesses when hardware is inaccessible")
 print("PARTIAL: DRM mode-config cleanup remains managed and runs at final DRM release; this does not prove every AMDGPU postclose/IP teardown path is safe")

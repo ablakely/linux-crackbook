@@ -1,6 +1,6 @@
 # AMDGPU failed-resume file teardown audit
 
-Source reviewed: pinned Linux 6.18.67 and the cumulative project patch series through patch 0034. This is source analysis; it is not callback execution or hardware qualification.
+Source reviewed: pinned Linux 6.18.67 and the cumulative project patch series through patch 0039. This is source analysis; it is not callback execution or hardware qualification.
 
 ## Current removal blocker: Verde IP finalization after failed resume
 
@@ -10,15 +10,64 @@ In the GMUX access-loss branch, amdgpu_device_fini_hw() skips clock/power ungati
 
 Do not add a blanket skip of IP finalization: it can strand IRQ, ring, display, and IP software resources or violate assumptions in later sw_fini. Do not infer success from default values returned by quarantined MMIO wrappers. A safe change needs per-block semantics that preserve software teardown while preventing hardware operations after uncertainty, plus transition/removal synchronization and production-path fault/concurrency tests. No such patch is justified by current evidence. This remains a source-level blocker for every physical runtime-PM transition.
 
+### Exact CHIP_VERDE finalizer inventory (Linux 6.18.67)
+
+The `si_set_ip_blocks()` CHIP_VERDE branch registers SI common, GMC v6, SI IH, GFX v6, SI DMA, SI SMU, Display Core when configured and supported, and UVD 3.1. VCE is explicitly not registered. This inventory is configuration-dependent for the display block; it is not an inventory of every possible Verde configuration.
+
+| Block / callback | Pinned-source operation in `hw_fini` | Classification after uncertain GMUX power loss |
+| --- | --- | --- |
+| SI common / `si_common_hw_fini()` | Returns 0 without touching device state | Software-only no-op |
+| GMC v6 / `gmc_v6_0_hw_fini()` | Drops the VM-fault IRQ reference and calls `gmc_v6_0_gart_disable()` | Hardware-facing; IRQ callback and GART register programming cannot be assumed safe |
+| SI IH / `si_ih_hw_fini()` | Calls `si_ih_irq_disable()` | Hardware-facing interrupt-controller register operations |
+| GFX v6 / `gfx_v6_0_hw_fini()` | Disables CP, stops RLC, finalizes power-gating state | Hardware-facing engine and register operations |
+| SI DMA / `si_dma_hw_fini()` | Calls `si_dma_stop()` | Hardware-facing DMA engine stop and register operations |
+| SI SMU / `si_dpm_hw_fini()` | If DPM is enabled, calls `si_dpm_disable()` | Hardware-facing SMC/register and clock/power operations |
+| Display Core / `dm_hw_fini()` | Releases I2C devres, finalizes HPD and IRQ, then calls `amdgpu_dm_fini()` | Mixed: HPD/IRQ teardown has hardware-facing paths; `amdgpu_dm_fini()` drains/releases software state but also destroys DC/DMUB and driver objects whose full device-loss semantics are not established |
+| UVD 3.1 / `uvd_v3_1_hw_fini()` | Cancels delayed idle work, reads `mmUVD_STATUS`, may call `uvd_v3_1_stop()` | Mixed: work cancellation is software-side; status read and conditional stop are hardware-facing |
+
+This table strengthens the earlier finding: even if Display Core teardown were made readiness-aware, the generic reverse-order `amdgpu_device_ip_fini_early()` loop still invokes multiple other hardware callbacks. `si_common_hw_fini()` being a no-op does not make the loop safe. The callbacks are registered in SI source, while their implementations live in distinct IP files; review and tests must follow both sides. The test added with this audit checks this selected-device registration and the direct `hw_fini` operation shape. It does not execute callbacks, establish that wrapper macros block all indirect access, or prove electrical state.
+
+The call order further matters: `amdgpu_device_ip_fini_early()` first calls every registered `early_fini`, then KFD and userqueue suspend, then `amdgpu_device_smu_fini_early()`, followed by a reverse-order `hw_fini` walk. On this target the early callback is AMDGPU DM audio unbind; userqueue has no registered Verde engine; the SMU wrapper finds the SI DPM block and shuts it down before the reverse walk. The remaining order begins UVD, Display Core, SI DMA, GFX, IH, GMC, and SI common. `amdgpu_ip_block_hw_fini()` logs a callback error only at debug level, labels error handling `XXX handle errors`, and unconditionally clears `status.hw`; later generic teardown can therefore no longer tell that hardware finalization failed. This status bookkeeping is unsuitable evidence that an inaccessible block was actually stopped. The regression checks the sequence and this error/status behavior against the complete cumulative fixture; it remains static source coverage.
+
+The SI DPM callback has an additional no-access interaction. The patched common `amdgpu_device_rreg()` returns zero when `amdgpu_device_skip_hw_access()` is true. Verde's `si_smc_rreg()` uses that helper, and `amdgpu_si_is_smc_running()` treats reset and clock fields both reading zero as **running**. Thus the SI DPM fini path may enter `si_dpm_disable()` after access quarantine, issue SMC commands whose writes are discarded, and poll the guarded zero response up to 200 ms or 1 s per command before warning. Several DPM shutdown helpers do not propagate every such response, while the generic finalizer wrapper also clears the IP hardware-status flag. Source review shows these accesses go through guarded register helpers; it does not show an unguarded MMIO path here. The concern is false hardware-state inference, pointless bounded waits, incomplete shutdown reporting, and software state being advanced while the SMC is unreachable. Do not “fix” this by removing SI DPM teardown unconditionally: if Radeon power remains on after a failed transition, fan/thermal control may still matter. This needs a readiness-aware policy that preserves the known-on removal path and distinguishes inaccessible/unknown hardware.
+
+### Later software finalization and retained-resource dependencies
+
+`amdgpu_device_ip_fini()` runs after the hardware-finalization phase and walks initialized blocks in reverse order. Before individual GMC `sw_fini`, it also frees common firmware BOs, static CSA, writeback/scratch/IB/seq64 state, and doorbell mappings. The target block callbacks then release:
+
+| Block | Pinned `sw_fini` work | Device-loss implication |
+| --- | --- | --- |
+| SI DPM | Flushes thermal work and frees DPM software state | Producer drain and software release; must follow the earlier uncertain SMC shutdown without claiming fan/power state changed |
+| UVD | `amdgpu_uvd_suspend()` (a no-op in this source), then destroys a scheduler entity, releases VCPU/IB BOs, finalizes rings, and releases firmware | May wait on scheduler/fence/TTM resource lifetimes; not just a firmware free |
+| Display Core | Frees a DMUB backing BO, DMUB service state, and firmware allocations | Mixed software and TTM cleanup; DC/workqueue/device-loss ordering remains unproven |
+| SI DMA and GFX | Finalizes rings; GFX also frees RLC allocations and firmware | CPU-side teardown calls, but ring/job/fence and BO backing lifetime must be reconciled before these objects are freed |
+| SI IH | Finalizes software IRQ state | Requires host IRQ/work quiescence first; hardware interrupt disable is a separate earlier operation |
+| GMC | Force-releases GEM handles, finalizes VM manager, frees GART table and BO state, releases firmware | Depends on DRM file lifetime, VM fences, TTM reservation fences, and deferred BO release; must not race postclose |
+
+The static regression now checks the reverse software-finalization path and these representative resource-release entry points in addition to `hw_fini`. That does not execute the scheduler/entity, fence, TTM, or file-release paths. The existing SRCU/VM-fence close/remove cycle remains unresolved; this inventory does not justify skipping any `sw_fini` callback or forcing fence completion early.
+
 ## Qualification coverage matrix
 
 | Area | Current evidence | What it does not qualify |
 | --- | --- | --- |
-| GMUX identity, eligibility, transaction, route, and readiness helpers | 14 helper-level KUnit cases previously passed under QEMU TCG; focused patches add source assertions | Actual indexed I/O, GPE timing, route/power rails, or full driver callbacks |
-| AMDGPU runtime suspend/open/system-sleep callback wiring | Production-source tests check guards, PM references, client counts, errors, and ordering | PM-core callback execution, concurrent races, real usage accounting, or physical state |
-| Remove, close, IRQ, DM, HPD, and workqueue ordering | Tests inspect production functions in the cumulative tree; selected objects have focused Kbuild passes | Runtime race interleavings, every Verde IP fini callback, stuck GPU fences, or MMIO/AUX safety |
-| Kernel and package build | Full pkgrel 6 kernel/modules and headers packages were built and inspected; later source checkpoints have focused object compilation only | Later pkgrel 7–23 as full candidates, or any hardware behavior |
-| Hardware graphics | Owner qualified pkgrel 2 hybrid graphics and PRIME; display-wake and HDMI cable symptoms are separately recorded | Runtime Radeon suspend/resume or any current source candidate boot |
+| GMUX policy and transaction helpers | 14 helper-level KUnit cases pass under QEMU TCG; source regressions check production eligibility, transaction ordering, and switcheroo error propagation | KUnit invokes shared helper callbacks, not indexed GMUX I/O, GPE timing, switcheroo PM domain, or physical power rails |
+| AMDGPU runtime suspend/open/system-sleep | Static production-source regressions inspect callback guards, PM references, DRM client counts, error paths, and order | No production PM callback has been executed with injected faults; no concurrent callback/usage-count test or physical state test |
+| Failed resume, removal, DRM close/postclose, scheduler/fences | Static tests trace real DRM/AMDGPU/PM-core functions and report known partial paths; focused object builds exist for selected patches | No execution of failed-resume callback, close/remove interleaving, scheduler cancellation, DMA quiescence, or device-lost resource lifetime |
+| Display Core, IRQ, HPD, and asynchronous work | Static tests verify selected producer, guard, drain, and teardown ordering; focused Kbuild compiles selected objects | No racing worker/transition test, exhaustive Verde IP-finalizer execution, or proof against direct DC MMIO/AUX after uncertain power |
+| Kernel and package build | Pkgrel 6 is the latest fully built/inspected candidate; pkgrel 29 patch 0039 has focused `fbmem.o` compilation only | No pkgrel 7–29 full candidate build/package; no physical behavior is inferred from focused compilation |
+| Hardware graphics | Owner qualified pkgrel 2 Intel Retina + Radeon PRIME, and simultaneous HDMI steady state; the dual-display wake failure and cable artifact are separate records | No Radeon runtime suspend/resume, no display-wake fix, and no current source candidate boot |
+
+There is currently no test that executes the production AMDGPU/GMUX runtime-PM callback path. Source tests parse and assert production control flow; helper KUnit tests exercise shared policy helpers using synthetic callback operations. Treat the table's test evidence according to those boundaries.
+
+## System-sleep callback failure unwind (source review)
+
+Pinned Linux 6.18.67 PM-core review confirms that `dpm_suspend()` moves each device to `dpm_suspended_list` before invoking its system-suspend callback. On a callback error, the remaining prepared devices are moved to that list as well; `dpm_resume()` subsequently invokes device resume callbacks. System suspend routes `dpm_suspend_start(PMSG_SUSPEND)` failure through platform recovery and `dpm_resume_end(PMSG_RESUME)`. Hibernation routes `dpm_suspend(PMSG_FREEZE)` failure through `dpm_resume(PMSG_RECOVER)`. The AMDGPU GMUX callbacks preserve their active-client veto and return the error from `amdgpu_device_suspend()`.
+
+This closes a source-review question about whether the PM core abandons already-visited devices after a suspend callback error, and exposes a separate resume-error bookkeeping gap. `device_resume()` clears `dev->power.is_suspended` before running the driver callback and does not set it again if the callback fails. In the AMDGPU S0ix/S3 resume wrapper, `adev->in_s0ix` or `adev->in_s3` is cleared after `amdgpu_device_resume()` even when it returns an error; `amdgpu_device_resume()` leaves `adev->in_suspend` set on its error exits. Thus PM-core state and AMDGPU sleep-state flags can diverge after a failed resume. This is a source-derived failure-path risk; callback execution and actual user-visible consequences are not qualified.
+
+It does **not** establish that AMDGPU's partially completed IP suspend can be safely reversed by its resume/thaw callback, that flags are consistent on every failure point, or that a callback succeeds under injected faults. A fix must account for PM-core conventions and device teardown/recovery rather than restoring internal flags speculatively. Production callbacks and failure interleavings remain unexecuted; the forced-removal, fence, and Display Core barriers elsewhere in this audit remain blockers.
+
+`tests/test-gmux-system-sleep-pm-unwind.sh` checks the relevant control flow in both the patched AMDGPU source and the full pinned PM-core source tree. It is a source-order regression only.
 
 Source-parsing tests guard callback wiring; they are not callback execution. Physical runtime PM, PCI restoration, PRIME wake while suspended, audio, external displays, system sleep, and failure recovery remain unqualified.
 
@@ -117,6 +166,16 @@ Pinned Linux 6.18.67 source supports that direction but not the entire removal c
 The AMDGPU mailing list received a two-patch user-queue unplug proposal on 2026-12-02. Patch 2 reports a concrete worker use-after-free when `amdgpu_drm_release()` skips per-file user-queue cleanup after unplug but DRM core still frees the file. Its proposed design tears down queues before hardware/IP teardown, serializes queue destruction and hang work with `reset_domain->sem`, prevents later mapping, force-completes orphaned queue fences, and runs per-file user-queue cleanup after unplug. This is directly relevant to the general release guard introduced by patch 0018, but it is a posted patch series rather than a verified merged commit; preserve the author's attribution and review the complete series before importing it.
 
 The exact CrackBook target does not register AMDGPU user-queue engines in its pinned SI/CHIP_VERDE code. `amdgpu_userq_get_supported_ip_mask()` builds its mask from non-NULL `adev->userq_funcs[]`, and no such registration exists in `si.c`; the engines are registered by newer GFX/SDMA IP implementations. Therefore the reported queue restore-worker UAF is not expected to be reachable on this MacBookPro11,5. The new source regression records that distinction. It does not dismiss the separate postclose VM/CSA/context race, which remains a hard blocker because those cleanup operations can overlap `fini_hw` and are not made safe by the absence of user queues.
+
+### DRM scheduler and lost-device fence cancellation — 2026-12-13
+
+The pinned scheduler/AMDGPU backend does not expose a safe cancellation hook for this failure path. `amdgpu_sched_ops` supplies `run_job`, `timedout_job`, and `free_job`, but no `cancel_job`. `drm_sched_fini()` stops scheduler work and drains pending jobs only when that optional backend hook exists; otherwise it warns if jobs remain. Adding an AMDGPU hook alone would not establish safety: `drm_sched_fini()` would invoke it and then `free_job()` for every pending job, but the implementation must first prove the GPU can no longer DMA from job IBs, BOs, page tables, or other referenced allocations.
+
+`drm_sched_stop()` is documented for reset recovery, not teardown. When it cannot remove the parent-fence callback, it waits without a timeout for the scheduler finished fence before releasing the job. This is unsuitable after unknown GMUX/PCI state and can deadlock. The existing `amdgpu_job_stop_all_jobs_on_sched()` helper is an emergency-reset helper: it drains entity queues and signals finished fences but does not itself stop scheduler work, synchronize run/free callbacks, cancel timeout work, or establish DMA quiescence. It is not a teardown barrier and cannot justify freeing buffers while the device's execution state is uncertain.
+
+Job close cleanup includes software references and suballocations, but the suballocator associates IB storage with fences for deferred reuse. `amdgpu_vm_fini()` synchronously waits on the VM's last-unlocked and last-TLB-flush fences before releasing mappings/root resources, then destroys scheduler entities. Those waits can block indefinitely when fence producers are unavailable. Moving fence completion before removal's existing release/SRCU barrier would not solve this safely: a close may be waiting while holding that barrier, while remove cannot advance to the later fence teardown. Forced completion after the barrier currently reads/writes the ring's `cpu_addr`, which for Verde UVD may be a TTM I/O mapping, and the fallback timer is deleted only afterward.
+
+The extended `tests/test-gmux-remove-device-loss.sh` now checks these production-source contracts directly: absence of AMDGPU `cancel_job`, the scheduler stop fence wait, conditional scheduler pending-job cleanup, and the limited reset helper. It intentionally reports the result as partial. This is source structure coverage only; it does not execute scheduler races, prove DMA stopped, or validate resource lifetime under concurrent close/removal. No generic cancel hook or early fence-signal patch is justified until device/DMA quiescence and close/remove progress are established together. Keep failed-resume cleanup and physical Radeon transitions blocked.
 
 The proposed `amdgpu_userq_unplug()` also assumes either accessible hardware for queue unmap or a device-loss path that marks queues hung and force-completes their fences. Any future GMUX adaptation would need to include the explicit indexed-GMUX readiness state in its access decision; PCI disconnect and `no_hw_access` alone are insufficient to prove the GMUX rail is on. No code from this posted series is imported in this checkpoint.
 
@@ -259,3 +318,35 @@ The exact pinned PCI core's `pci_enable_device_flags()` increments `enable_cnt`,
 Patch 0035 adds a fail-path callback only after the GMUX D0 step and live PCI identity check. It clears `PCI_COMMAND_MASTER` and reads the Command register back. A failed readback is logged and reported as an unsuccessful resume; the path does not clear the access quarantine. The successful resume ordering and ordinary PX/BOCO paths are unchanged. A failed saved-state load also enters this quiesce step, conservatively clearing any Bus Master state visible after D0. This does not verify physical rail state or GPU register safety.
 
 The helper regression covers cleanup ordering and propagated cleanup failure with mocked callbacks. Actual PCI config write/read failure, callback execution under Linux PM-core state, and physical GPU restoration still need production-kernel and hardware qualification.
+
+### Fence completion is not yet safe after GMUX access loss
+
+A new exact-source check qualifies an additional blocker in `amdgpu_device_fini_hw()`. The function first quiesces host IRQ/IH work for GMUX access loss, but then still calls `amdgpu_fence_driver_hw_fini()`. That helper detects DRM unplug, skips `amdgpu_fence_wait_empty()`, and invokes `amdgpu_fence_driver_force_completion()` for each initialized ring. Force completion writes the ring's `fence_drv.cpu_addr` via `amdgpu_fence_write()`, calls `amdgpu_fence_process()` (which reads the same pointer), and only afterward deletes the fallback timer. This can touch the backing allocation after Radeon access became unknown and leaves a timer race before its deletion.
+
+The pinned Verde UVD setup derives its fence address from the CPU pointer into the UVD firmware BO. On the pre-UVD-5 address path, `amdgpu_uvd_sw_init()` places that BO in `AMDGPU_GEM_DOMAIN_VRAM`; TTM's `amdgpu_bo_kmap()` may map an I/O-memory VRAM resource through `ttm_bo_ioremap()`. The source establishes this possible mapped-memory path, but it does not prove the physical accessibility of that mapping after GMUX removes Radeon power. Treat `cpu_addr` as unsafe after access loss.
+
+Moving the existing force-completion call before DRM unplug is not a safe fix: the current close/remove interleaving can block in VM cleanup before `fini_hw`, and signaling fences invokes scheduler callbacks. A correct software-only completion path would first need to stop producers, cancel fallback timers, preserve scheduler and BO/fence ownership, signal/wake VM waiters without touching the ring memory, and allow normal teardown to reconcile retained jobs. This has not been implemented or compiled. The regression now checks the production fence, UVD BO, and TTM mapping path and prints this as a partial safety blocker. No powered-off hardware behavior is inferred as qualified.
+
+### Delayed initialization IB tests during power transitions
+
+The delayed initialization worker calls `amdgpu_ib_ring_tests()`, which submits a ring test IB. Its normal GMUX runtime-PM lifecycle is ordered: `amdgpu_device_suspend()` calls `cancel_delayed_work_sync()` before IP suspend and fence teardown; the runtime-suspend callback calls that suspend routine before requesting GMUX power-off. On resume, the delayed test is queued only after IP resume and late initialization succeed, then flushed before `amdgpu_device_resume()` returns. This makes the delayed worker an unlikely source of accesses after an orderly runtime suspend or a failed resume that exits before re-queuing it.
+
+Removal still begins `amdgpu_device_fini_hw()` by flushing the work before setting `shutdown`. A surprise loss while a delayed IB test is already running is not serialized by the worker itself, and the flush is not a hardware transition barrier. This remains a removal/concurrency question for unexpected access loss; it is distinct from the normal checked runtime-PM sequence. `tests/test-amdgpu-delayed-init-pm-order.sh` asserts the production source ordering but does not execute the worker or race a transition.
+
+## Suspend-stage error propagation and fence IRQ rollback — patch 0037
+
+Review of the cumulative pinned tree found that `amdgpu_device_suspend()` discarded the return values from both IP suspend phases. In GMUX mode that could allow the switcheroo PM domain to remove power after Display Core state caching or another suspend callback failed. Patch 0037 captures both phase results and returns errors to the existing PM rollback path, scoped to `AMDGPU_RUNPM_GMUX` so default and other run-PM behavior is unchanged.
+
+Phase 1 already propagated a failing DCE callback internally, but `amdgpu_ip_block_suspend()` left that block's `status.hw` set when the callback returned an error. A callback may have partially changed hardware before failing; GMUX mode now marks that block for the ordinary resume phase before propagating the error. Phase 2 previously ignored each IP callback's error and marked the block not-hardware-ready. GMUX mode now returns that error after preserving the resume-needed state, before the SMC follow-on step can overwrite it.
+
+A runtime suspend can fail earlier at resource eviction, before `amdgpu_fence_driver_hw_fini()` drops ring IRQ references. The generic rollback calls the full resume path, which previously unconditionally called fence hardware init and could acquire duplicate references. `fence_hw_suspended` records whether the suspend path reached fence finalization. Resume restores those IRQ references only if the flag was set, and clears it after initialization. The flag is zero-initialized with `amdgpu_device`; PM core serializes the suspend/resume callbacks. The separately called reset resume phases do not use this conditional helper.
+
+The GMUX-mode switcheroo driver callback also refuses a manual `VGA_SWITCHEROO_OFF` request and reports it, while `can_switch` reports false. This is separate from the switcheroo PM-domain's platform `power_state` callback, which performs automatic GMUX routing/power sequencing after AMDGPU runtime suspend.
+
+`tests/test-gmux-suspend-stage.sh` checks these production-source branches and ordering. It is static: it does not execute callback failure/rollback, establish fence IRQ reference counts, exercise concurrent PM callbacks, or prove power state. Phase 2 has additional skipped paths and platform callbacks whose runtime behavior remains unqualified. Existing PM-core `is_suspended` and AMDGPU S3/S0ix bookkeeping divergence on failed resume remains open. Failed-resume removal, postclose/fence backing lifetime, active Display Core callback exclusion, and actual GMUX rail/PCI safety remain independent blockers.
+
+## Preserve AMDGPU sleep markers after failed GMUX resume — patch 0038
+
+`amdgpu_pmops_resume()` previously cleared `in_s0ix` or `in_s3` regardless of the result from `amdgpu_device_resume()`. That routine leaves `in_suspend` set when an IP or later resume stage fails. Patch 0038 keeps the AMDGPU S3/S0ix marker set on failed resume only while GMUX runtime PM is active; successful GMUX resume and non-GMUX paths retain existing behavior. This avoids marking the AMDGPU driver as out of system sleep while its own resume path reports incomplete recovery.
+
+The generic PM core still clears `dev->power.is_suspended` before invoking the callback and does not restore it on error. The driver must retain its own fail-closed hardware state and callers must honor the returned error; patch 0038 does not change generic PM semantics or make the device accessible. `tests/test-gmux-system-sleep-pm-unwind.sh` now asserts this production wrapper condition, but does not inject a resume failure or execute PM-core recovery.

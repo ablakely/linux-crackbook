@@ -31,8 +31,17 @@ handoff = fbcon.index("if (new_idx == -1)", unbind, unregistered)
 fallback = fbcon.index("fbcon_for_each_registered_fb(i)", handoff, unregistered)
 exclude_departing = fbcon.index("if (i != idx)", fallback, unregistered)
 mapped_switch = fbcon.index("if (new_idx != -1)", exclude_departing, unregistered)
-dummy_fallback = fbcon.index("fbcon_unbind();", mapped_switch, unregistered)
-assert handoff < fallback < exclude_departing < mapped_switch < dummy_fallback
+map_error = fbcon.index("if (set_con2fb_map(i, new_idx, 0))", mapped_switch, unregistered)
+warn_failure = fbcon.index("failed to hand off fb%d to fb%d", map_error, unregistered)
+mark_no_replacement = fbcon.index("new_idx = -1;", warn_failure, unregistered)
+break_after_error = fbcon.index("break;", mark_no_replacement, unregistered)
+failure_cleanup = fbcon.index("if (new_idx == -1)", break_after_error, unregistered)
+clear_map = fbcon.index("con2fb_map[i] = -1;", failure_cleanup, unregistered)
+dummy_fallback = fbcon.index("fbcon_unbind();", clear_map, unregistered)
+assert (handoff < fallback < exclude_departing < mapped_switch < map_error <
+        warn_failure < mark_no_replacement < break_after_error <
+        failure_cleanup < clear_map < dummy_fallback)
+assert fbcon.count("set_con2fb_map(i, new_idx, 0)", mapped_switch, failure_cleanup) == 1
 
 unlink = fbmem.index("static void unlink_framebuffer(struct fb_info *fb_info)")
 unregister = fbmem.index("static void do_unregister_framebuffer(struct fb_info *fb_info)")

@@ -37,7 +37,7 @@ Phase 2 physical result: the owner qualified the corrected Intel route, native R
 
 ## Phase 3 runtime PM implementation — in progress
 
-Latest removal source review through patch 0034 confirms a blocker beyond the current source-order tests: in the GMUX access-loss branch, AMDGPU still invokes the CHIP_VERDE block early_fini and hw_fini callbacks. Do not skip them wholesale; define how each required software cleanup is preserved while hardware access is uncertain. See docs/runtime-pm-failed-resume-audit.md. Runtime PM remains disabled and physically unqualified.
+Latest cumulative review through patch 0039 confirms blockers beyond source-order tests: the GMUX access-loss path still invokes CHIP_VERDE early_fini/hw_fini callbacks, and failed-resume DRM close can encounter unguarded lastclose Display Core commit plus fence/scheduler lifetime hazards. Patch 0039 is an independent fbmem registration fix and does not address those runtime-PM risks. Do not skip finalization wholesale. Runtime PM remains default-disabled and physically unqualified; the current callback-test coverage matrix is in `docs/runtime-pm-failed-resume-audit.md`.
 
 - [x] Implement generic fbcon handoff for a registered but unmapped framebuffer. Pinned-source application, the registration/unregister call-order regression, and focused `fbcon.o` compilation pass. The regression is now part of `scripts/check-static.sh`. Keep `initcall_blacklist=sysfb_init` until upstream review and separate physical qualification; see patch 0021 and `docs/runtime-pm-analysis.md`.
 
@@ -59,7 +59,7 @@ Latest removal source review through patch 0034 confirms a blocker beyond the cu
 - [x] Run GRUB, numeric PCI ID, ACPI namespace, shell syntax, static source, manifest, and cumulative patch checks; fix the stale `pristine-full` defaults discovered after ignored build cleanup.
 - [x] Resolve observed external route semantics from pinned `apple-gmux.c`: with Thunderbolt present, external route `0x03` is intentionally fixed to Radeon; indexed notify currently clears HOTPLUG without waking Radeon. Add an explicit `amdgpu.gmux_external_unplugged=1` operator assertion, retaining refusal by default and documenting that hotplug is forbidden for the entire opted-in boot.
 - [x] Fix early GMUX GPE completion race by initializing `powerchange_done` before ACPI notify installation. Remove duplicate AMDGPU runtime-PM mode detection after switcheroo setup.
-- [ ] Complete callback audit and resolve partial AMDGPU suspend failure rollback; trace PM-core consistency, PCI/parent bridge restoration, asynchronous work, AUX/MMIO, audio link, PRIME wake, teardown, and system sleep. Current helper KUnit does not exercise production callbacks.
+- [ ] Complete callback audit: resolve PM-core resume bookkeeping, failed-resume DRM/fence/scheduler teardown, active Display Core exclusion, practical idle eligibility, and remaining PCI/audio/PRIME/system-sleep dependencies. Source assertions and helper KUnit do not execute production callbacks.
 - [x] Verify the exact PCI GPU-HDA device-link fixup, PM-core ordering, HDA runtime callbacks, and switcheroo audio-client path in Linux 6.18.67; add a hash-checked source regression and document limits. The existing stateless PM-runtime link keeps the GPU supplier active through audio resume/use/suspend; no duplicate link is needed. Stream-level HDMI audio and powered-off transitions remain unqualified.
 - [ ] Add production-path integration tests for powered-off access exclusion, audio references, PRIME wake, active external connectors, repeated transitions, remove/unbind, and system-sleep paths. Mark hardware-only tests separately.
 - [x] Finish a full kernel/modules plus headers build at eight-thread concurrency. The first link attempt exposed a built-in-to-module reference; patch 0005 now resolves the optional GMUX resume callback with `symbol_get()`/`symbol_put()`. The normal Kbuild/PKGBUILD path then completed `vmlinux`, `bzImage`, configured modules, and both packages. An optional bpftool feature probe emitted a `-Wformat-security` warning but was non-fatal; makepkg completed successfully.
@@ -79,7 +79,7 @@ Latest removal source review through patch 0034 confirms a blocker beyond the cu
 - [x] Recheck the applesmc helper against Linux 6.18.67 sysfs callbacks; add a best-effort post-read key-name check and a synthetic selector-change fixture. This detects common interleaving but cannot serialize the shared selector. The supplied runtime-PM evidence directory has ACPI/PCI data and no SMC key dump; owner hardware capability remains unknown.
 - [x] Run ACPI inspection against the owner-supplied table directory with pinned iASL; it reports no `_PR3` nameseg in the DSDT/SSDT namespace. This agrees with prior source/evidence review and does not establish any SMC charging-key support.
 - [x] Remove four stale package-inspection extraction directories after confirming no package build/transaction was active; preserve all candidate archives, the newest extraction, source archives, fingerprints, and prepared source.
-- [ ] Retrieve or recover real pkgrel-2 package/image/initramfs/module inputs. No pkgrel-2 package archives were found in THICCpad's project package cache or local project search. Follow the read-only CrackBook retrieval procedure in `docs/recovery.md`; do not build a real recovery package until hashes and matching contents are verified.
+- [ ] Retrieve or recover real pkgrel-2 package/image/initramfs/module inputs. No pkgrel-2 package archives were found in THICCpad's project package cache or local project search. `docs/recovery.md` now has a SHA-256-gated `scp`/extract procedure plus direct installed-file retrieval fallback. The exact CrackBook initramfs path and reachability remain owner/environment inputs; do not build a real recovery package until hashes and matching contents are verified.
 - [x] Guard direct AMD Display Core IRQ set/ack/dispatch operations when AMDGPU hardware access is quarantined; return `-ENODEV` through disable callbacks. Patch 0022 ordered application, production-source regression checks, shell/static suite, and focused `amdgpu_dm_irq.o` compile pass. This does not close in-flight IRQ serialization, atomic KMS/DC shutdown, or postclose resource teardown; no physical transition is qualified. The next package release is pkgrel 11, but a full build remains gated on teardown correctness.
 - [x] Implement patch 0024 GMUX DRM close/remove serialization: `drm_dev_enter()` spans complete `drm_release()` for pre-unplug closes, while post-unplug closes wait for KMS/IP and PCI teardown before software cleanup with hardware quarantined. Ordered 24-patch application, source regression, 14/14 helper KUnit tests under QEMU TCG, focused `amdgpu_device.o`/`amdgpu_drv.o` compilation, full shell regression sweep, manifest and recovery fixture passed. These checks do not execute callbacks or fence/concurrency behavior. Pending DC work and post-fini_hw resource lifetime are unresolved; no physical power transition is safe. See `docs/runtime-pm-failed-resume-audit.md` and `tests/test-gmux-remove-device-loss.sh`.
 - [x] Review patch 0025 IRQ quiesce and fix the follow-on ordering defect in patch 0026: after GMUX access loss, skip IP power/clock ungate callbacks and drain host IRQ/IH work before IP teardown. The 26-patch series applies cumulatively; production-source regression and focused `amdgpu_irq.o` plus `amdgpu_device.o` compilation passed. The prepared compile tree was pkgrel 6 configuration with the exact cumulative source files overlaid; original sources, objects, and generated build metadata were restored. This is focused compile/static source qualification only. DC/IP workqueue concurrency, other direct hardware callbacks, full callback execution, and physical transitions remain open; do not build or activate a candidate until broader teardown review is complete.
@@ -126,7 +126,7 @@ No runtime power-off or runtime resume transition has been attempted. Package in
 - [x] Add read-only Arch LTS packaging ref discovery. The helper reports `refs/heads/main` as a full commit ID and has malformed/duplicate/wrong-ref/failure fixtures; it does not fetch or establish trust. Live GitLab querying is blocked by DNS/network availability in this environment.
 - [ ] Establish source-signing key trust, evaluate the full PKGBUILD, build signed stable/candidate repositories, and qualify repository promotion/rollback transactions.
 - Signed stable and candidate package repositories.
-- [ ] FaceTime HD camera: source review confirms PR #368 is still open and the proposed clean-room firmware is not established as a complete ISP implementation; the submitter called it a proof of concept after maintainer review. CrackBook's `0000:05:00.0` label lacks numeric IDs and no stream is qualified. Next hardware evidence: read-only `lspci -nnvv -s 0000:05:00.0`; next source gate: accepted maintained driver/firmware provenance. Do not import pending driver code or Apple-extracted firmware. See `docs/facetimehd-camera.md`.
+- [ ] FaceTime HD camera: PR #368 remains open at immutable head `9e4102b6fbec0bc4863143b151ccc9e7ab2d32c4`, with 78 changed files at immutable head `9e4102b6fbec0bc4863143b151ccc9e7ab2d32c4`; a 2026-12-14 API recheck found no submitted reviews and no PR update after 2026-11-07. The maintainer plans to organize an upstream driver submission; OpenFTHD was acknowledged by its author as an incomplete proof of concept. CrackBook's `0000:05:00.0` label lacks numeric IDs and no stream is qualified. Next hardware evidence: read-only `lspci -nnvv -s 0000:05:00.0`; next source gate: maintainer-reviewed driver and established firmware workflow. Do not import pending driver code or Apple-extracted firmware. See `docs/facetimehd-camera.md`.
 - Define integration interfaces for the separate MacControl suite: `macfand`, `maccontrold`, `macctl`, `mac-applet`, and `mac-overview`. The current standard-interface audit is in `docs/kernel-capability-interfaces.md`; a stable eligibility/state ABI remains open. Keep those userspace applications in their own repositories; this kernel repository contains only kernel interfaces and integration documentation.
 - Qualify external display hotplug and system suspend/resume with both GPUs available.
 - Investigate SMC battery charge-limit capability after stable power-management qualification. Current Linux lacks BCLM support; the upstream proposal has not qualified MacBookPro11,5. Owner read-only key evidence is outstanding; never write undocumented SMC keys. See `docs/battery-charge-limit.md`.
@@ -135,6 +135,18 @@ Runtime PM remains outside the completed Phase 1 baseline and unqualified on har
 
 - [x] Patch 0028 guards queued AMD Display Core idle/vblank work after GMUX access loss, keeps vblank stream/object cleanup, and adds a production-source ordering regression. The guard is deliberately limited: it does not serialize a worker already inside DC against a concurrent transition.
 - [ ] Resolve remaining in-flight DC work, forced-removal VM/fence teardown, and production callback concurrency. Do not activate runtime PM while these remain open.
+
+- [x] Trace delayed initialization IB-test work across AMDGPU suspend/resume and GMUX runtime-PM callbacks. The orderly path cancels it synchronously before switch-off and flushes it after successful resume; unexpected active-device loss while the worker runs remains unqualified.
+- [ ] Add or identify a transition/removal barrier for a delayed IB test already executing during unexpected GMUX access loss; source-order regression does not execute concurrency.
+
+Delayed IB work regression (2026-12-13): `tests/test-amdgpu-delayed-init-pm-order.sh` now runs from the static suite and is included in build fingerprints. It verifies the orderly runtime-PM cancel/queue/flush sequence on exact cumulative source; it deliberately leaves unexpected active-device loss and a running worker marked unqualified. The full static suite, shell syntax, source manifest and ordered 36-patch validation pass. This source-only update does not change pkgrel or produce a kernel package.
+
+- [x] Correct package/build/source comparison inventory drift found before pkgrel-26 compilation: include patches 0035 and 0036 in both completed-build fingerprint and compiled-source comparison inputs. Add `tests/test-patch-inventory-consistency.sh` to compare the complete ordered 39-patch package series against validation, comparison, fingerprint, and source-hash manifests.
+- [x] Re-run full source/inventory/static qualification after this correction. Static suite, shell syntax, source-manifest check, `makepkg --printsrcinfo`, and cumulative source validation pass. No pkgrel-26 full build/package has been started; runtime-PM teardown and in-flight Display Core callback blockers remain.
+
+The corrected compiled-source comparator rejected a synthetic mutation in patch-0036's `dc_state.c`, then accepted the clean cumulative fixture with all 36 patched files matching. This validates the comparator's patch-0036 coverage only, not a compiled candidate.
+
+- [x] Enforce the temporary THICCpad four-job build cap in `scripts/build-packages.sh`; reject invalid or over-cap `JOBS` before creating build directories. Add a no-build `--print-jobs` probe and regression cases for default, four, invalid, and over-cap settings. Static suite and shell syntax pass; no compilation was launched.
 
 Pkgrel-17 source work (2026-12-13): patch 0028 applies cumulatively to the pinned Linux 6.18.67 tree. Checkpatch strict reports zero warnings. The fail-fast applicable shell regression sweep, source checks, ACPI inspection, synthetic package coexistence, patch hash verification and `makepkg --printsrcinfo` pass. Focused `amdgpu_dm_crtc.o` compilation passes through Kbuild's AMDGPU display include path; the retained pkgrel-6 source/object/command file were restored byte-for-byte. This is focused compilation, not a pkgrel-17 full kernel build or package. The 14-case helper KUnit suite remains the previously recorded QEMU TCG result; this patch does not change its helpers. Do not claim runtime-PM callback or hardware qualification.
 
@@ -195,3 +207,134 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Strengthen `tests/test-gmux-remove-device-loss.sh` to check whole-release ordering and removal completion placement.
 - [ ] Resolve the pre-unplug failure interleaving: `no_hw_access` can be set before unplug is published; a release may enter SRCU and wait for VM fences while removal waits to reach fence force-completion. The exact `drm_lastclose()` → fbdev restore → AMDGPU DM atomic commit path has no GMUX access-loss guard. Develop a tested lifecycle protocol that covers both issues.
 - [x] Focused production-source regression passes. It does not execute the deadlock interleaving; runtime PM remains default-disabled and blocked from physical activation.
+
+## Diagnostic and hardware-capability tooling follow-up (2026-12-13)
+
+- [x] Bound PCI and DRM connector sysfs reads in the display-wake collector to two seconds and 64 KiB per attribute. A synthetic FIFO and oversized modes file exercise timeout and output caps; this is script-level qualification, not hardware execution.
+- [x] Expand applesmc helper fixtures for malformed key counts, excessive count width, and malformed key data lengths. The helper still changes only the shared selector and reads key data; physical SMC support and selector serialization remain unknown.
+- [x] Correct the failed-resume teardown regression's default input from an incomplete patch-validation scratch tree to the retained full cumulative `build/kunit-source` tree; document the default and retain the explicit source-tree override.
+- [x] Rerun the complete applicable shell/static regression suite with the full cumulative source fixture; all invoked checks passed. Static `PARTIAL` findings remain open and do not count as production callback qualification.
+- [ ] Continue production-level GMUX removal/Display Core concurrency review. A DM atomic-commit access-loss guard and a close-versus-fence-force-completion protocol are still unresolved and block any runtime power transition.
+- [x] Recheck AMDGPU idle-open series v5 against the pinned source and latest thread. It remains incomplete: the author withdrew patch 3/4 on 2026-12-10, no corrected revision or maintainer review appears in the thread as of 2026-12-13, and the selective ioctl-resume prerequisite (`f90562014109`) plus trap-handler implementation are absent from Linux 6.18.67. No source patch is suitable to backport yet; details are in `docs/upstream-references.md`.
+- [ ] Re-review a corrected, reviewed AMDGPU idle-open series when posted, including dependencies and close-time device-loss semantics before changing the current conservative PM references.
+
+## pkgrel 26 source work — fbcon failed-handoff recovery (2026-12-13)
+
+- [x] Make patch 0021 check replacement mapping failure and fall back through fbcon's existing console-unbind cleanup instead of leaving mappings to an unregistering framebuffer.
+- [x] Extend the pinned-source regression for the mapping error, diagnostic, and fallback cleanup; retain verification of framebuffer unregister ordering.
+- [x] Validate all 36 patches cumulatively, pass strict checkpatch, static/shell/source-metadata checks, and compile `fbcon.o` with four jobs. Restore and verify the retained pkgrel-6 source/object/config artifacts.
+- [ ] Full pkgrel-26 build/package remains deferred. Runtime-PM failed-resume release races and Display Core transition barriers are unresolved; the fbcon patch also awaits upstream review and physical console qualification.
+
+## Failed-resume fence-access audit update (2026-12-13)
+
+- [x] Trace the exact GMUX-loss `fini_hw` path into `amdgpu_fence_driver_hw_fini()`, `amdgpu_fence_driver_force_completion()`, UVD Verde fence backing storage, and TTM kernel mapping. Extend the production-source regression to assert the force-complete-before-timer-delete order and possible VRAM I/O mapping.
+- [ ] Replace unsafe ring-memory fence completion only after a scheduler stop/cancel protocol preserves pending job, BO, and VM cleanup ownership. The existing close/remove fence deadlock means simply moving force completion earlier is not safe. This is an additional runtime-PM blocker; no hardware transition or full candidate build is allowed.
+
+## DRM scheduler cancellation audit update (2026-12-13)
+
+- [x] Extend the failed-resume removal regression to inspect pinned Linux `drm_sched_stop()`, `drm_sched_fini()`, `drm_sched_cancel_remaining_jobs()`, and AMDGPU `amdgpu_sched_ops`.
+- [x] Confirm AMDGPU has no `cancel_job` backend; scheduler fini only drains remaining jobs through that optional callback, and scheduler stop can wait indefinitely for a hardware-dependent finished fence.
+- [x] Review the emergency reset `amdgpu_job_stop_all_jobs_on_sched()` helper. It signals scheduler finished fences but does not provide an execution/workqueue/DMA cancellation barrier, so it is not reusable as teardown cancellation.
+- [ ] Design removal that guarantees job producers and GPU DMA are quiesced before canceling/freeing pending IB, BO, VM, and fence state, while allowing close/remove to make progress without a circular wait. No safe generic patch is justified yet; static regression and full static suite pass but do not execute callback races.
+- [x] Execute existing DRM scheduler KUnit as generic execution coverage. The full `drm_sched_*` suite passed 13/13 under x86_64/QEMU TCG from an isolated build, including the generic scheduler cancellation test. It does not qualify AMDGPU lost-device teardown. Four-job compilation hit sustained 90°C and was stopped; the successful resumed build/test used one job. See `docs/qualification.md`.
+
+## PM-core unwind follow-up (2026-12-13)
+
+- [x] Verify exact Linux 6.18.67 system-suspend and hibernation failure unwind: the PM core resumes devices whose suspend callback returned an error. Add `tests/test-gmux-system-sleep-pm-unwind.sh` covering PM-core and AMDGPU source order.
+- [ ] Resolve resume-error state divergence: PM core clears `is_suspended` before calling resume and leaves it cleared on error; AMDGPU also clears `in_s0ix`/`in_s3` after a failed resume while `in_suspend` remains set. Design recovery consistent with PM-core and AMDGPU device-loss semantics, then add production-path fault tests.
+- [ ] Establish callback-level rollback correctness for failures at each AMDGPU system suspend/freeze stage; source control flow does not prove partial IP teardown is recoverable.
+- [ ] Continue full runtime-PM/removal blockers. Runtime PM remains default-disabled; no full candidate build, package, installation, or physical power transition was performed.
+
+## pkgrel 27 source work — suspend-stage rollback (2026-12-13)
+
+- [x] Propagate phase-1 and phase-2 IP suspend failures in the opt-in GMUX mode so the PM rollback path runs before switcheroo may remove power.
+- [x] Mark a phase-1 IP block as needing resume when its suspend callback fails after a possible partial transition; preserve phase-2 callback errors rather than returning success.
+- [x] Track whether fence hardware teardown actually dropped its IRQ references, avoiding duplicate fence IRQ initialization after early suspend failures.
+- [x] Reject manual VGA switcheroo power-off requests while GMUX runtime PM owns power transitions.
+- [x] Add a production-source ordering regression; all 40 patches apply cumulatively, source manifests and package metadata validate, checkpatch reports no warnings, and focused `amdgpu_device.o` compilation passes with four-job maximum using the retained pkgrel-6 configuration and cumulative source overlay.
+- [ ] The regression is static and does not inject failures into AMDGPU PM callbacks or test IRQ reference counts. PM-core error bookkeeping, failed-resume removal/postclose/fence safety, active DC callback exclusion, practical idle eligibility, and physical rail qualification remain blockers. No full pkgrel-27 kernel build/package or installation was performed.
+
+
+## pkgrel 28 source work — failed-resume sleep-state consistency (2026-12-13)
+
+- [x] Keep `in_s0ix`/`in_s3` set after failed AMDGPU resume only in opt-in GMUX mode; successful resume and other run-PM modes retain historical behavior.
+- [x] Update the PM-core unwind regression to verify the production wrapper and preserve the generic-PM partial finding.
+- [x] Validate 41 ordered patches, hashes/manifests, package metadata, full static suite, strict checkpatch, and focused `amdgpu_drv.o` compile at four-job maximum; restore source/object and pkgrel-6 generated configuration from preserved headers staging. Peak sampled package temperature was 67°C; 76 GiB free.
+- [ ] No full pkgrel-28 kernel build/package. PM-core state divergence, failed-resume teardown, active Display Core callback exclusion, practical idle eligibility, and physical qualification remain open.
+
+## Regression-suite reproducibility follow-up (2026-12-13)
+
+- [x] Add `scripts/run-tests.sh` to execute all 37 shell regressions sequentially with explicit source fixtures and isolated iASL discovery.
+- [x] Correct standalone defaults for the DM worker, DM IRQ lifetime, PCI resume-quiesce, and Radeon HPD work source tests; the maintained cumulative source fixtures differ by patch stage and must be selected deliberately.
+- [x] Run the complete shell suite: 37/37 passed. Run `scripts/check-static.sh`: passed. Re-run the QEMU TCG `apple-gmux-power-transition` suite: 14/14 passed.
+- [x] Refresh the 41-patch cumulative source validation against pinned Linux 6.18.67; all ordered patches apply.
+- [x] Compare the KUnit test source fixture against the cumulative source. Back up and synchronize eight stale patch-touched files, verify all 36/36 patch-touched paths byte-for-byte, rebuild the test kernel incrementally with four jobs, and rerun 14/14 helper tests. The KUnit config excludes the production GMUX and AMDGPU drivers, so callback integration remains untested.
+- [ ] These are source/helper regressions only. Failed-resume DRM teardown, Display Core transition exclusion, PM-core resume bookkeeping, practical suspend eligibility, and physical GMUX/PCI power qualification remain unresolved; do not build or activate pkgrel 29 until source safety blockers close.
+
+## Indexed GMUX serialization review (2026-12-13)
+
+- [x] Reviewed the cumulative indexed transaction path: `power_lock` covers the entire power request/wait/recovery sequence; `index_lock` serializes status clear and both command writes against the ACPI notify handler. The route transaction holds `index_lock` across read/write/readback/rollback but is intentionally independent of `power_lock`.
+- [x] Recorded an evidence limit: POWER completion has no transaction identifier. A delayed interrupt after a timed-out operation cannot be associated with a particular command from source alone. Resume still requires exact live PCI identity/readiness before PCI restoration or GPU access; an acknowledgement is not measured rail state.
+- [ ] Exercise completion timeout followed by delayed old completion using a production-path-capable mock or KUnit seam. Existing helper KUnit tests model callback acknowledgements but do not exercise GMUX indexed I/O, the ACPI notify handler, or this late-event interleaving.
+- [ ] Runtime PM remains default-disabled. Failed-resume DRM cleanup, Display Core transition exclusion, PM-core callback consistency, persistent-client idle eligibility, and real revision-2 recovery payload remain open. No pkgrel-29 build/package or physical transition was performed.
+
+## Indexed GMUX locking regression (2026-12-13)
+
+- [x] Added `tests/test-gmux-indexed-locking.sh`, a production-source structural regression for the indexed power/notify/route mutex boundaries. Wired it into `scripts/check-static.sh`, the all-tests runner via its existing `test-gmux-*` fixture mapping, and completed/resumable build fingerprints.
+- [x] The focused test passes. `scripts/check-static.sh` passes and the complete runner passes **38/38** shell regressions, including the new production-source lock-boundary check. Shell syntax, `makepkg --printsrcinfo`, source-manifest hashes, and whitespace checks pass.
+- [x] Closed a resumable-fingerprint gap: `scripts/check-static.sh` is now part of resumable-build inputs, and the patch-inventory regression verifies both it and the indexed-locking test are fingerprinted. The focused inventory regression passes.
+- [ ] The test cannot prove runtime lock behavior, interrupt timing, power-rail state, or late-completion attribution. No kernel patch, build, package, install, or physical transition is part of this test-only change.
+
+## Switcheroo runtime-PM error-path coverage (2026-12-13)
+
+- [x] Corrected stale documentation that described the original 6.18.67 switcheroo implementation. Cumulative patches 0005/0014 now check the IGD route and GMUX power-on errors, gate PCI/driver resume on readiness, and explicitly handle failed OFF and rollback states.
+- [x] Expanded `tests/test-switcheroo-gmux-domain.sh` to assert production-source resume and suspend error ordering and guarded rollback. Wired it into `scripts/check-static.sh`, resumable fingerprints, and the fingerprint inventory regression; focused test passes.
+- [ ] These remain source-order assertions, not PM callback fault injection or execution. PM-core state after rollback errors, and physical power transitions, remain unqualified.
+
+
+## Cumulative helper KUnit rerun (2026-12-14)
+
+- [x] Reapply and validate all 41 ordered patches against pinned Linux 6.18.67; cumulative patch validation passes.
+- [x] Verify all 36 patched source paths in the synchronized KUnit fixture match the cumulative validated tree byte-for-byte.
+- [x] Rebuild and run `apple-gmux-power-transition` under QEMU TCG with four jobs: **14/14 pass**. The first attempt selected the pristine tree and correctly failed because the test Kconfig symbol was absent; the corrected run used `build/kunit-source`.
+- [x] Record 258.9-second test-kernel rebuild, 2.4-second QEMU execution, highest sampled CPU package temperature 84°C, and 75 GiB free. Temperature sampling was periodic.
+- [ ] These helper tests still exclude production apple-gmux/AMDGPU callback integration. Failed-resume DRM removal/postclose/fence lifetime and active Display Core transition exclusion remain unresolved; no pkgrel-29 full build/package, installation, or physical transition is authorized.
+
+
+## pkgrel 29 source work — fbmem registration lifetime (2026-12-14)
+
+- [x] Backport upstream-accepted fbmem behavior as independent patch 0039; preserve original attribution and record patch SHA-256 in the source manifest.
+- [x] Validate all 42 ordered patches against pinned Linux 6.18.67; patch inventory and source hashes pass.
+- [x] Add regression for ignored post-registration fbcon takeover error while preserving earlier error propagation.
+- [x] Focused `fbmem.o` compile completed with four jobs; CPU package sample 68°C; 75 GiB free. This was not a full kernel/module build or package.
+- [x] Full shell suite 39/39 and static suite passed; shell syntax and `makepkg --printsrcinfo` passed.
+- [ ] Failed-resume DRM/fence/scheduler lifetime, in-flight Display Core exclusion, practical Radeon idle eligibility, production callback execution, real revision-2 recovery payload, and physical qualification remain open. Do not build or activate pkgrel 29 until source safety blockers close.
+
+
+## Verde failed-resume finalizer inventory (2026-12-14)
+
+- [x] Inspected the exact Linux 6.18.67 CHIP_VERDE IP registration and each selected `hw_fini` callback. GMC v6, SI IH, GFX v6, SI DMA, legacy DPM, Display Core and UVD have hardware-facing or mixed finalizers; SI common is a no-op; VCE is not registered for Verde.
+- [x] Added `tests/test-verde-failed-fini-inventory.sh` to check the production registration and reviewed callback operation shape, and included the test in static checks, the full runner, and completed/resumable build fingerprints.
+- [x] `scripts/check-static.sh` passed; the complete shell regression suite passed **40/40**. Peak observed CPU package temperature after source tests: 59°C; free space: 75 GiB. No compile was needed or run.
+- [ ] This is a static inventory only. Callback execution, transition/removal races, PCI/rail state and physical runtime PM remain unqualified. The failure-safe teardown design is still open; do not build or activate pkgrel 29 runtime PM until the blocker closes.
+
+
+### Finalizer ordering and error bookkeeping follow-up
+
+- [x] Extended the cumulative-source regression to assert the early-fini → KFD/userqueue → SMU shutdown → reverse hardware-fini order and the generic `hw_fini` wrapper's error handling.
+- [x] Confirmed the Verde order starts with SI DPM shutdown before the reverse walk, then UVD, Display Core, SI DMA, GFX, IH, GMC and SI common. The wrapper currently logs callback errors but unconditionally clears `status.hw`, so that flag cannot prove a finalizer succeeded.
+- [x] Traced SI DPM under `no_hw_access`: guarded reads return zero, but the SI SMC-running predicate interprets zero reset/clock fields as running and may enter bounded 200 ms/1 s command-response polling with writes discarded. This is a false-state/wasted-wait issue, not evidence of unguarded MMIO.
+- [x] Extended the cumulative source regression into `amdgpu_device_ip_fini()` software teardown, including UVD scheduler/BO/ring cleanup, DMUB BO cleanup, and GMC VM/GEM/TTM cleanup entry points.
+- [ ] Those cleanup calls retain job/fence/BO/DRM-file dependencies and are only structurally checked. Do not skip callbacks or force fence signals; close/remove synchronization and device-loss resource lifetime still require a production-path design and concurrency qualification.
+- [x] Re-ran the full shell suite after adding those production-source assertions: **40/40 passed**. Post-suite CPU package temperature was 60°C; 75 GiB remained free.
+- [x] Re-ran the complete shell regression suite with the test mapped to the cumulative KUnit source fixture: **40/40 passed**. Shell syntax and `makepkg --printsrcinfo` passed; post-test CPU package sample was 62°C and 75 GiB remained free.
+- [ ] This improves source evidence only. No callback failure, GPU accessibility, or concurrent teardown is executed; no runtime-PM teardown patch is safe until error-aware software/hardware finalization is designed and tested.
+
+
+## THICCpad build limit update (2026-12-14)
+
+- [x] Owner raised the temporary build concurrency cap to eight jobs. `scripts/build-packages.sh` defaults to eight, accepts 1–8, and rejects invalid or over-cap values before creating build directories.
+- [x] Updated `tests/test-build-jobs-cap.sh`, `AGENTS.md`, and `docs/qualification.md`. Focused regression and static suite passed; no compilation was started.
+- [x] Full shell suite passed **40/40** with the new cap; wrapper syntax and PKGBUILD metadata passed. Post-test CPU package sample was 62°C and 75 GiB remained free. No compilation was run.
+- [x] Full shell regression suite passed **40/40** with the new cap; wrapper syntax and PKGBUILD metadata passed. Post-test CPU package sample was 62°C and 75 GiB remained free. No compilation was run.
+- [ ] The completed-build fingerprint now correctly differs because the build wrapper and its regression changed. Do not reuse existing build outputs unless the fingerprint is re-established; the full pkgrel-29 build remains deferred by the runtime-PM teardown blocker.

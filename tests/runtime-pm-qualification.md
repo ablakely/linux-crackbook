@@ -31,7 +31,7 @@ The GRUB generator regression suite covers argument newline/CR rejection, valid 
 | --- | --- | --- | --- | --- |
 | Indexed GMUX read/write, GPE completion, timeout and rollback | None | KUnit helper tests only | Source and patch review; cumulative patch tests | Not tested |
 | Exact model/board/PCI/GMUX eligibility | None against live devices | KUnit policy helper and numeric identity fixtures | Static guard scripts | Not tested with runtime PM |
-| VGA switcheroo GMUX PM domain and callbacks | None | None | `test-switcheroo-gmux-domain.sh` checks callback wiring | Not tested |
+| VGA switcheroo GMUX PM domain and callbacks | None | None | `test-switcheroo-gmux-domain.sh` checks callback wiring, error returns, and route/power rollback order | Not tested |
 | AMDGPU runtime suspend/resume and no-MMIO-before-restore | None | Shared access/ordering helper KUnit only | Static callback audit; focused `amdgpu_drv.o` compile | Not tested |
 | PCI D0/config/BAR/command/bus-master restore and PM error bookkeeping | None | KUnit checks helper ordering | Source audit; no injected PCI callback failure | Not tested |
 | DRM user-file open, ioctl, release, postclose, VM/CSA/seq64 cleanup | None | None | `test-gmux-open-file-gate.sh`; failed-resume source audit | Runtime PM and forced removal not tested |
