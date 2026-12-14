@@ -16,7 +16,7 @@ tests/test-applesmc-charge-key-helper.sh
 tests/test-gmux-open-file-gate.sh
 tests/test-gmux-internal-client-gate.sh
 tests/test-gmux-system-sleep-gate.sh
-tests/test-gmux-system-sleep-pm-unwind.sh
+bash tests/test-gmux-system-sleep-pm-unwind.sh
 tests/test-amd-dc-status-mapping.sh
 tests/test-gmux-suspend-static-blockers.sh
 bash tests/test-gmux-vrr-work-drain.sh
