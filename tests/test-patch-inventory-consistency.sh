@@ -34,6 +34,14 @@ for name, inventory in inventories.items():
         actual = inventory[first] if first < len(inventory) else "<end>"
         raise SystemExit(f"{name} patch order mismatch at {first}: expected={expected}; actual={actual}")
 
+fingerprint = (root / "scripts/build-fingerprint.sh").read_text()
+resume_start = fingerprint.index("if [[ $mode == record-resume || $mode == verify-resume ]]")
+resume_end = fingerprint.index("  exit 0", resume_start)
+resume_inputs = fingerprint[resume_start:resume_end]
+for required_input in ("scripts/check-static.sh", "tests/test-gmux-indexed-locking.sh"):
+    if required_input not in resume_inputs:
+        raise SystemExit(f"resumable build fingerprint omits qualification input: {required_input}")
+
 manifest = (root / "docs/source-manifest.sha256").read_text()
 manifested = {
     match.removeprefix("patches/")
