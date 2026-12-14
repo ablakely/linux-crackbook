@@ -44,6 +44,7 @@ series=(
   patches/0036-amdgpu-dm-display-validation-context.patch
   patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
   patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
+  patches/0039-fbmem-ignore-fbcon-takeover-failure.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (
