@@ -246,3 +246,12 @@ MacBookPro11,5 uses the AMDGPU Verde/DCE6 path, whose generic `amdgpu_display_ho
 Patch 0034 changes only GMUX mode. It enters the DRM unplug guard and calls `pm_runtime_get_if_active()`; it never resumes a suspended device. If the device is inactive or inaccessible, it exits without connector probing. The runtime-PM reference spans connector traversal and the DRM hotplug event, then is released before leaving the unplug guard. This closes the work-versus-runtime-suspend/remove window for this legacy worker while retaining the no-wake external-hotplug policy. A suspended Radeon will not process hotplug work; automatic wake remains unsupported.
 
 The production-source regression checks these guards and release ordering, and the `amdgpu_display.o` target compiles. These checks do not execute PM/remove races. The DCE suspend path's interrupt disable and delayed-work drain remain additional protection, not a substitute for the callback's active-only reference.
+
+
+# PCI bus-master cleanup after failed resume — patch 0035
+
+The exact pinned PCI core's `pci_enable_device_flags()` increments `enable_cnt`, invokes device enable, then decrements the count on error. The `do_pci_enable_device()` failure branch releases the host-bridge enable but does not clear `PCI_COMMAND_MASTER`. This matters because `amdgpu_device_load_pci_state()` calls `pci_restore_state()` before `pci_enable_device()`, and that restore is void and can restore the saved Command register. On enable failure, AMDGPU leaves `no_hw_access` asserted and fails resume, but without explicit cleanup a restored BME bit could remain set.
+
+Patch 0035 adds a fail-path callback only after the GMUX D0 step and live PCI identity check. It clears `PCI_COMMAND_MASTER` and reads the Command register back. A failed readback is logged and reported as an unsuccessful resume; the path does not clear the access quarantine. The successful resume ordering and ordinary PX/BOCO paths are unchanged. A failed saved-state load also enters this quiesce step, conservatively clearing any Bus Master state visible after D0. This does not verify physical rail state or GPU register safety.
+
+The helper regression covers cleanup ordering and propagated cleanup failure with mocked callbacks. Actual PCI config write/read failure, callback execution under Linux PM-core state, and physical GPU restoration still need production-kernel and hardware qualification.

@@ -320,3 +320,17 @@ The ordered 33-patch series applies to the pinned source. The production-source 
 Patch 0034 (`59d6cdea5e5e3340f6ba4e4b19aa1ab342dc2a944821d22049453697ce5f146e`) protects the target Verde/DCE6 delayed HPD worker in GMUX mode. It holds DRM's unplug guard and an active-only PM usage reference across connector probing/event delivery, skips probing if Radeon is suspended or access is unavailable, and does not wake Radeon for external hotplug. The other AMDGPU modes retain prior behavior.
 
 The ordered 34-patch series applies. Both IRQ and HPD production-source ordering regressions pass; strict checkpatch for patches 0033 and 0034 has zero errors, warnings, or checks; source manifest, shell syntax, package metadata, and full static suite pass. The changed `amdgpu_display.o` compiles using the retained pkgrel-6 configured tree; original source/object/command/config artifacts were restored and checksummed. Peak sampled CPU package temperature was 60°C and available disk remained 76 GiB. This does not execute runtime-PM/removal races or qualify physical hotplug. No full pkgrel-23 kernel or package build was performed.
+
+## pkgrel 24 PCI resume failure cleanup — source checkpoint (2026-12-13)
+
+Patch 0035 addresses a specific PCI failure path found by reading pinned Linux 6.18.67 `drivers/pci/pci.c`: after `pci_restore_state()` restores Command.MASTER, a failing `pci_enable_device()` rolls back `enable_cnt` but its failure branch does not clear bus mastering. The GMUX resume helper now calls AMDGPU's fail-path quiesce callback after config-restore or enable failure, only after the D0 request and exact PCI identity check. It clears PCI Command.MASTER and reads it back. A readback failure is reported as a resume error; the driver leaves `no_hw_access` asserted. Normal resume and non-GMUX PM are unchanged.
+
+Qualification completed:
+
+- The ordered 35-patch series applied cumulatively to the pinned Linux 6.18.67 source; `scripts/validate-source.sh build/runtimepm-pristine` passed.
+- `tests/test-gmux-pci-resume-quiesce.sh build/patch-validation` passed, checking production callback ordering, BME cleanup/readback, and that AMDGPU access stays gated until helper success.
+- The helper KUnit suite ran under QEMU TCG with eight build jobs: 14/14 passed. The first run passed 13/14 and exposed that the helper hid the quiesce callback's error; the helper now propagates that cleanup error, and the rerun passed.
+- Focused `amdgpu_drv.o` compilation passed against the retained pkgrel-6 configuration with current cumulative AMDGPU sources overlaid. Source, object, and Kbuild command files were restored and their hashes matched their pre-compile backups. The isolated Rust toolchain and `RUST_LIB_SRC` were supplied from the repository's existing extraction; no host package was installed.
+- Static regressions, shell syntax, package metadata generation, and all source-manifest hashes passed. The PKGBUILD patch checksum list was also corrected to include the already-present patch 0033 source checksum before patch 0034.
+
+Observed temperature samples during the KUnit build and focused compile were 55–56°C; these were spot samples, not a continuous peak measurement. Available disk was 76 GiB. No full pkgrel-24 kernel build or package was produced. These tests do not execute real PCI configuration failures, AMDGPU PM callbacks, GPU power transitions, or physical hardware. Runtime PM remains disabled by default and unqualified. The independent AMDGPU forced-removal, teardown-callback, and Display Core transition barriers remain open.
