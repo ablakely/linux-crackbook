@@ -38,7 +38,8 @@ fingerprint = (root / "scripts/build-fingerprint.sh").read_text()
 resume_start = fingerprint.index("if [[ $mode == record-resume || $mode == verify-resume ]]")
 resume_end = fingerprint.index("  exit 0", resume_start)
 resume_inputs = fingerprint[resume_start:resume_end]
-for required_input in ("scripts/check-static.sh", "tests/test-gmux-indexed-locking.sh"):
+for required_input in ("scripts/check-static.sh", "tests/test-gmux-indexed-locking.sh",
+                       "tests/test-switcheroo-gmux-domain.sh"):
     if required_input not in resume_inputs:
         raise SystemExit(f"resumable build fingerprint omits qualification input: {required_input}")
 
