@@ -241,5 +241,6 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 ## PM-core unwind follow-up (2026-12-13)
 
 - [x] Verify exact Linux 6.18.67 system-suspend and hibernation failure unwind: the PM core resumes devices whose suspend callback returned an error. Add `tests/test-gmux-system-sleep-pm-unwind.sh` covering PM-core and AMDGPU source order.
+- [ ] Resolve resume-error state divergence: PM core clears `is_suspended` before calling resume and leaves it cleared on error; AMDGPU also clears `in_s0ix`/`in_s3` after a failed resume while `in_suspend` remains set. Design recovery consistent with PM-core and AMDGPU device-loss semantics, then add production-path fault tests.
 - [ ] Establish callback-level rollback correctness for failures at each AMDGPU system suspend/freeze stage; source control flow does not prove partial IP teardown is recoverable.
 - [ ] Continue full runtime-PM/removal blockers. Runtime PM remains default-disabled; no full candidate build, package, installation, or physical power transition was performed.
