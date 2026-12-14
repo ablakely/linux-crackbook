@@ -152,6 +152,10 @@ assert "wait_for_completion(&adev->gmux_remove_done);" in release
 assert "entered = drm_dev_enter(dev, &idx);" in release
 assert release.index("r = drm_release(inode, filp);") < release.index("drm_dev_exit(idx);", release.index("r = drm_release(inode, filp);"))
 assert release.index("drm_dev_enter(dev, &idx)") < release.index("wait_for_completion(&adev->gmux_remove_done);")
+gmux_release = release[release.index("if (gmux) {"):]
+assert gmux_release.index("if (!entered)") < gmux_release.index("wait_for_completion(&adev->gmux_remove_done);")
+assert gmux_release.index("wait_for_completion(&adev->gmux_remove_done);") < gmux_release.index("r = drm_release(inode, filp);")
+assert gmux_release.index("r = drm_release(inode, filp);") < gmux_release.index("drm_dev_exit(idx);")
 assert "if (fpriv && (entered || gmux))" in release
 assert "r = drm_release(inode, filp);" in release
 device_init = function_body(device, "int amdgpu_device_init(struct amdgpu_device *adev,")
@@ -162,6 +166,8 @@ unplug_start = drm_drv.index("void drm_dev_unplug(struct drm_device *dev)")
 unplug_end = drm_drv.index("EXPORT_SYMBOL(drm_dev_unplug);", unplug_start)
 unplug = drm_drv[unplug_start:unplug_end]
 assert unplug.index("drm_dev_synchronize_unplug(dev);") < unplug.index("drm_dev_unregister(dev);")
+sync_unplug = function_body(drm_drv, "static void drm_dev_synchronize_unplug(")
+assert sync_unplug.index("dev->unplugged = true;") < sync_unplug.index("synchronize_srcu(&drm_unplug_srcu);")
 file_free = function_body(drm_file, "void drm_file_free(struct drm_file *file)")
 assert "dev->driver->postclose(dev, file);" in file_free
 
@@ -252,10 +258,10 @@ for release in ("encoder->funcs->destroy(encoder)", "drm_connector_put(connector
                 "drm_property_blob_put(blob)", "drm_framebuffer_free(&fb->base.refcount)"):
     assert release in cleanup, release
 
-print("PASS: failed-resume remove ordering, GMUX close/remove serialization, KMS shutdown skip, fence completion, and common MMIO quarantine are wired")
+print("PASS: failed-resume remove ordering and GMUX release SRCU/completion barrier precede finalization")
 print("PASS: GMUX access-loss IRQ/IH work is drained and per-IP interrupt callbacks are skipped before teardown")
 print("PASS: CSA/seq64/VM mapping-unlink helpers do not submit replacement GPU jobs")
-print("PARTIAL: VM finalization still waits on fences and releases BO/VMID state; patch 0024 orders late closes after fini_hw, but callback execution and fence lifetime remain untested")
+print("PARTIAL: a close already inside the unplug SRCU section can wait on VM fences while removal waits to enter fini_hw and force-complete them; failure interleaving is not executed")
 print("PASS: pinned SI/CHIP_VERDE source registers no AMDGPU user-queue engine; the recent upstream userq-unplug crash path is not reachable on this target")
 print("PARTIAL: HPD/DM IRQ disable and dispatch return before DC register accesses when hardware is inaccessible")
 print("PARTIAL: DRM mode-config cleanup remains managed and runs at final DRM release; this does not prove every AMDGPU postclose/IP teardown path is safe")
