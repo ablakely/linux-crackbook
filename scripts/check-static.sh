@@ -81,7 +81,7 @@ grep -Fq 'skipping interrupt disable callbacks' \
 grep -Fq 'EXPORT_SYMBOL_GPL(vga_set_default_device)' "$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 "$root/tests/test-pci-vendor-identities.sh" "$source_tree"
 if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" ]]; then
-	"$root/tests/test-gmux-indexed-locking.sh" "$root/build/patch-validation"
+	bash "$root/tests/test-gmux-indexed-locking.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-suspend-rollback-error.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-open-file-gate.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-internal-client-gate.sh" "$root/build/patch-validation"
