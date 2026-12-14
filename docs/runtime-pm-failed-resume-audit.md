@@ -1,6 +1,26 @@
 # AMDGPU failed-resume file teardown audit
 
-Source reviewed: the cumulative Linux 6.18.67 patch tree through patch 0020. This is source analysis; it is not callback execution or hardware qualification.
+Source reviewed: pinned Linux 6.18.67 and the cumulative project patch series through patch 0034. This is source analysis; it is not callback execution or hardware qualification.
+
+## Current removal blocker: Verde IP finalization after failed resume
+
+For the pinned config, the CrackBook Radeon selects CHIP_VERDE in si_set_ip_blocks(). With CONFIG_DRM_AMD_DC_SI=y and the qualified amdgpu.dc=1 boot setting, registered blocks include SI common, GMC v6, SI IH, GFX v6, SI DMA, SI SMU, AMD Display Core, and UVD 3.1. Verde VCE is commented out, and the SI source registers no userqueue engines.
+
+In the GMUX access-loss branch, amdgpu_device_fini_hw() skips clock/power ungating, drains host IRQ/IH work, skips KMS atomic shutdown, and guards amdgpu_irq_disable_all(). It still calls amdgpu_fence_driver_hw_fini(), amdgpu_ras_pre_fini(), and amdgpu_device_ip_fini_early(). The latter has no GMUX access-loss gate: it invokes registered early_fini callbacks, KFD/userqueue suspend helpers, an early SMC fini when applicable, and registered hw_fini callbacks in reverse order. The configured DM block's early_fini calls AMDGPU DM audio teardown; its hw_fini tears down I2C devres, HPD/IRQ paths, and DM state. The other target blocks have hardware-finalization callbacks too. Some register operations pass through guarded RREG32/WREG32 helpers, but this does not prove callback loops, indirect DC operations, asynchronous work, or software/hardware ordering safe when physical readiness is unknown.
+
+Do not add a blanket skip of IP finalization: it can strand IRQ, ring, display, and IP software resources or violate assumptions in later sw_fini. Do not infer success from default values returned by quarantined MMIO wrappers. A safe change needs per-block semantics that preserve software teardown while preventing hardware operations after uncertainty, plus transition/removal synchronization and production-path fault/concurrency tests. No such patch is justified by current evidence. This remains a source-level blocker for every physical runtime-PM transition.
+
+## Qualification coverage matrix
+
+| Area | Current evidence | What it does not qualify |
+| --- | --- | --- |
+| GMUX identity, eligibility, transaction, route, and readiness helpers | 14 helper-level KUnit cases previously passed under QEMU TCG; focused patches add source assertions | Actual indexed I/O, GPE timing, route/power rails, or full driver callbacks |
+| AMDGPU runtime suspend/open/system-sleep callback wiring | Production-source tests check guards, PM references, client counts, errors, and ordering | PM-core callback execution, concurrent races, real usage accounting, or physical state |
+| Remove, close, IRQ, DM, HPD, and workqueue ordering | Tests inspect production functions in the cumulative tree; selected objects have focused Kbuild passes | Runtime race interleavings, every Verde IP fini callback, stuck GPU fences, or MMIO/AUX safety |
+| Kernel and package build | Full pkgrel 6 kernel/modules and headers packages were built and inspected; later source checkpoints have focused object compilation only | Later pkgrel 7–23 as full candidates, or any hardware behavior |
+| Hardware graphics | Owner qualified pkgrel 2 hybrid graphics and PRIME; display-wake and HDMI cable symptoms are separately recorded | Runtime Radeon suspend/resume or any current source candidate boot |
+
+Source-parsing tests guard callback wiring; they are not callback execution. Physical runtime PM, PCI restoration, PRIME wake while suspended, audio, external displays, system sleep, and failure recovery remain unqualified.
 
 ## Close call path
 
@@ -212,15 +232,14 @@ The production-source regression verifies both teardown call orders and the queu
 Patch 0031 moved dynamically allocated VMIN/VRR updates to a device-owned queue and drained it at final teardown. A separate gap remained in ordinary `dm_suspend()`: after the DRM cached-state suspend, DM IRQ suspend, and HPD RX work flush, the callback set DC to D3 without draining the queued timing updates. Patch 0032 flushes `vupdate_workqueue` at that point. This lets updates queued by the final display/vblank work finish before DC power-state change. The regression checks the production function ordering.
 
 This is a bounded improvement, not the transition barrier needed to qualify GMUX runtime PM. It does not by itself prove no producer can enqueue after the flush, serialize every already-running callback path, or cover all independent DMUB/HDCP/other system work. Those producers, callback locks, failure semantics, system sleep and physical behavior remain under review.
-### DM IRQ handler table and queued-work lifetime — patch 0033
+# DM IRQ handler table and queued-work lifetime — patch 0033
 
 The exact pinned 6.18.67 `amdgpu_dm_irq.c` had three unsafe paths: low-context handler storage could be freed with queued work outstanding; finalization flushed list entries while the ISR could still traverse the tables, then freed them without canceling work; and the IRQ scheduler walked and modified the list without the table lock. The suspend loop also inspected list state before disabling each HPD interrupt, leaving a producer race.
 
 Patch 0033 backports the reviewed upstream commit `0d6453fd6e17aa091da6ca24ce8b1a6dbc94b7ad`. Scheduling is serialized with list detach under `irq_handler_list_table_lock`. Individual low-context handlers are removed under the lock, then `cancel_work_sync()` runs outside the lock before freeing. Finalization splices low/high handler tables into private lists under the lock, cancels low-context work outside it, then frees both classes. HPD/HPDRX IRQ disable now precedes the existing work flush. `amdgpu_dm_irq_fini()` remains explicitly called from patch 0031's init-unwind and normal teardown paths; the upstream call-site relocation was not duplicated.
 
 `tests/test-gmux-dm-irq-lifetime.sh` checks production source ordering only. It does not execute IRQ scheduling, handler unregister, teardown races, or hardware access. The patch applies cumulatively and `amdgpu_dm_irq.o` focused compilation passed against the retained configured build tree. IRQ and suspend concurrency remain for runtime testing and physical qualification; runtime PM remains disabled by default and is not hardware qualified.
-
-### Legacy DCE HPD work during GMUX runtime PM and remove — patch 0034
+# Legacy DCE HPD work during GMUX runtime PM and remove — patch 0034
 
 MacBookPro11,5 uses the AMDGPU Verde/DCE6 path, whose generic `amdgpu_display_hotplug_work_func()` traverses connectors, invokes hotplug detection, and emits a DRM event from delayed work. Before patch 0034 it neither held an active-only runtime-PM usage reference nor participated in DRM's unplug critical section. Runtime suspend or `amdgpu_pci_remove()` could therefore overlap a pending/running callback.
 
