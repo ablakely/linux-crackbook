@@ -17,6 +17,7 @@ from pathlib import Path
 import sys
 
 driver, pm_core, suspend, hibernate = map(lambda p: Path(p).read_text(), sys.argv[1:])
+device = (Path(sys.argv[1]).with_name("amdgpu_device.c")).read_text()
 
 def region(source, start, end):
 	begin = source.index(start)
@@ -34,6 +35,11 @@ assert "list_splice_init(&dpm_prepared_list, &dpm_suspended_list)" in dpm_suspen
 dpm_resume = region(pm_core, "void dpm_resume(pm_message_t state)",
 		    "static void device_complete")
 assert "device_resume(dev, state, false)" in dpm_resume
+device_resume = region(pm_core, "static void device_resume(struct device *dev, pm_message_t state, bool async)",
+		       "static void async_resume(")
+assert device_resume.index("dev->power.is_suspended = false") < device_resume.index("dpm_run_callback(callback, dev, state, info)")
+assert "if (error) {\n\t\tWRITE_ONCE(async_error, error);" in device_resume
+assert "dev->power.is_suspended = true" not in device_resume
 resume_end = region(pm_core, "void dpm_resume_end(pm_message_t state)",
 		    "/*------------------------- Suspend routines")
 assert resume_end.index("dpm_resume(state)") < resume_end.index("dpm_complete(state)")
@@ -65,7 +71,21 @@ for name, following, suspend_call in (
 	assert callback.index("amdgpu_gmux_check_system_sleep_users(dev)") < callback.index(suspend_call)
 	assert "if (ret)\n\t\treturn ret;" in callback or "if (r)\n\t\treturn r;" in callback
 
+# Pin the known resume-failure bookkeeping gap: PM core marks the device
+# resumed before invoking the driver, and AMDGPU drops the S3/S0ix flag even
+# when amdgpu_device_resume() reports failure. Device resume leaves in_suspend
+# set on its error exits. This test records the risk, not an approved fix.
+resume = region(driver, "static int amdgpu_pmops_resume(", "static int amdgpu_pmops_freeze(")
+resume_call = resume.index("r = amdgpu_device_resume(drm_dev, true);")
+assert resume.index("adev->in_s0ix = false;", resume_call) > resume_call
+assert resume.index("adev->in_s3 = false;", resume_call) > resume_call
+assert "if (r)" not in resume[resume_call:]
+device_resume_path = region(device, "int amdgpu_device_resume(", "static bool amdgpu_device_ip_check_soft_reset(")
+assert device_resume_path.index("if (r)\n\t\treturn r;") < device_resume_path.index("adev->in_suspend = false;")
+
 print("PASS: pinned PM core routes failed system-suspend/freeze callbacks through device resume")
 print("PASS: AMDGPU GMUX system callbacks preserve veto/error propagation")
-print("LIMIT: source ordering does not execute callbacks or prove partial AMDGPU suspend rollback safe")
+print("PARTIAL: PM core clears is_suspended before a resume callback and does not restore it on error")
+print("PARTIAL: AMDGPU clears S0ix/S3 bookkeeping after failed resume while in_suspend remains set")
+print("LIMIT: static source assertions do not execute callbacks or prove partial suspend rollback safe")
 PY
