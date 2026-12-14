@@ -12,6 +12,7 @@ for file in \
 	"$amd/amdgpu/gfx_v6_0.c" \
 	"$amd/amdgpu/si_dma.c" \
 	"$amd/pm/legacy-dpm/si_dpm.c" \
+	"$amd/pm/legacy-dpm/si_smc.c" \
 	"$amd/display/amdgpu_dm/amdgpu_dm.c" \
 	"$amd/amdgpu/uvd_v3_1.c"; do
 	[[ -s $file ]] || { echo "required Verde finalizer source missing: $file" >&2; exit 2; }
@@ -80,6 +81,22 @@ assert positions == sorted(positions), "early-fini and reverse hardware-fini ord
 wrapper = body(device, "static void amdgpu_ip_block_hw_fini(")
 assert wrapper.index("funcs->hw_fini(ip_block)") < wrapper.index("if (r)") < wrapper.index("ip_block->status.hw = false;")
 assert "XXX handle errors" in wrapper, "hw_fini error-handling policy changed; re-review status bookkeeping"
+read_reg = body(device, "uint32_t amdgpu_device_rreg(")
+assert "if (amdgpu_device_skip_hw_access(adev))" in read_reg
+assert "return 0;" in read_reg
+smc_read = body(amd / "amdgpu/si.c", "static u32 si_smc_rreg(")
+assert "RREG32(mmSMC_IND_DATA_0)" in smc_read
+smc = amd / "pm/legacy-dpm/si_smc.c"
+smc_running = body(smc, "bool amdgpu_si_is_smc_running(")
+assert "if (!(rst & RST_REG) && !(clk & CK_DISABLE))" in smc_running
+send_message = body(smc, "PPSMC_Result amdgpu_si_send_msg_to_smc(")
+assert "if (!amdgpu_si_is_smc_running(adev))" in send_message
+assert "for (i = 0; i < usec_timeout; i++)" in send_message
+assert "if (tmp == 0)" in send_message
+assert "usec_timeout = 1000000" in send_message and "usec_timeout = 200000" in send_message
+dpm_disable = body(amd / "pm/legacy-dpm/si_dpm.c", "static void si_dpm_disable(")
+assert "if (!amdgpu_si_is_smc_running(adev))" in dpm_disable
+assert "si_stop_dpm(adev)" in dpm_disable and "si_dpm_stop_smc(adev)" in dpm_disable
 uvd = body(amd / "amdgpu/uvd_v3_1.c", "static int uvd_v3_1_hw_fini(")
 assert "cancel_delayed_work_sync" in uvd and "uvd_v3_1_stop" in uvd
 dm = body(amd / "display/amdgpu_dm/amdgpu_dm.c", "static int dm_hw_fini(")
