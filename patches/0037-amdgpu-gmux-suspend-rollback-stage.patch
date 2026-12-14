@@ -1,0 +1,130 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 37/37] drm/amdgpu: make GMUX suspend rollback stage-aware
+
+The AMDGPU suspend path ignored phase-1/phase-2 IP errors. In the opt-in
+GMUX mode, propagate those errors so the existing PM rollback runs before
+switcheroo removes GPU power. Mark a phase-1 block for resume if its
+suspend callback failed after possibly changing hardware, and preserve
+phase-2 callback failures instead of reporting a completed suspend.
+
+A rollback can run before fence hardware finalization (for example, after
+resource eviction fails). Track whether this suspend path actually dropped
+fence IRQ references and restore them only when needed. Also prevent legacy
+manual VGA switcheroo OFF requests from bypassing the checked GMUX path.
+
+This patch does not validate every IP rollback callback or rail state.
+PCI restoration, rail state, and hardware remain unqualified. Current tests
+do not fault-inject phase-2 callbacks;
+integration and physical qualification remain required.
+
+Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+---
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -1237,6 +1237,8 @@
+ 
+ 	/* s3/s4 mask */
+ 	bool                            in_suspend;
++	/* Fence IRQ references were dropped by amdgpu_device_suspend(). */
++	bool				fence_hw_suspended;
+ 	bool				in_s3;
+ 	bool				in_s4;
+ 	bool				in_s0ix;
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -2285,8 +2285,17 @@
+ 					enum vga_switcheroo_state state)
+ {
+ 	struct drm_device *dev = pci_get_drvdata(pdev);
++	struct amdgpu_device *adev = drm_to_adev(dev);
+ 	int r;
+ 
++	/* GMUX runtime PM owns the checked power transition for this device. */
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX &&
++	    state == VGA_SWITCHEROO_OFF) {
++		dev_err(adev->dev,
++			"refusing switcheroo power-off while GMUX runtime PM is active\n");
++		return;
++	}
++
+ 	if (amdgpu_device_supports_px(drm_to_adev(dev)) &&
+ 	    state == VGA_SWITCHEROO_OFF)
+ 		return;
+@@ -2330,6 +2339,10 @@
+ static bool amdgpu_switcheroo_can_switch(struct pci_dev *pdev)
+ {
+ 	struct drm_device *dev = pci_get_drvdata(pdev);
++	struct amdgpu_device *adev = drm_to_adev(dev);
++
++	if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++		return false;
+ 
+        /*
+ 	* FIXME: open_count is protected by drm_global_mutex but that would lead to
+@@ -3885,8 +3898,12 @@
+ 
+ 		/* XXX handle errors */
+ 		r = amdgpu_ip_block_suspend(&adev->ip_blocks[i]);
+-		if (r)
++		if (r) {
++			/* The callback may have changed hardware before failing. */
++			if (adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++				adev->ip_blocks[i].status.hw = false;
+ 			return r;
++		}
+ 	}
+ 
+ 	return 0;
+@@ -3966,9 +3983,15 @@
+ 		    adev->ip_blocks[i].version->type == AMD_IP_BLOCK_TYPE_PSP)
+ 			continue;
+ 
+-		/* XXX handle errors */
++		/*
++		 * Other PM modes retain the historical behavior. In GMUX mode,
++		 * preserve the first callback error and let the caller roll back
++		 * the partially suspended IP blocks while PCI and GMUX remain on.
++		 */
+ 		r = amdgpu_ip_block_suspend(&adev->ip_blocks[i]);
+ 		adev->ip_blocks[i].status.hw = false;
++		if (r && adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++			return r;
+ 
+ 		/* handle putting the SMC in the appropriate state */
+ 		if (!amdgpu_sriov_vf(adev)) {
+@@ -4228,7 +4251,10 @@
+ 	if (r)
+ 		return r;
+ 
+-	amdgpu_fence_driver_hw_init(adev);
++	if (adev->fence_hw_suspended) {
++		amdgpu_fence_driver_hw_init(adev);
++		adev->fence_hw_suspended = false;
++	}
+ 
+ 	r = amdgpu_device_ip_resume_phase3(adev);
+ 
+@@ -5409,7 +5435,9 @@
+ 
+ 	amdgpu_ras_suspend(adev);
+ 
+-	amdgpu_device_ip_suspend_phase1(adev);
++	r = amdgpu_device_ip_suspend_phase1(adev);
++	if (r && adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++		return r;
+ 
+ 	amdgpu_amdkfd_suspend(adev, !amdgpu_sriov_vf(adev) && !adev->in_runpm);
+ 	amdgpu_userq_suspend(adev);
+@@ -5421,8 +5449,11 @@
+ 	amdgpu_ttm_set_buffer_funcs_status(adev, false);
+ 
+ 	amdgpu_fence_driver_hw_fini(adev);
++	adev->fence_hw_suspended = true;
+ 
+-	amdgpu_device_ip_suspend_phase2(adev);
++	r = amdgpu_device_ip_suspend_phase2(adev);
++	if (r && adev->pm.rpm_mode == AMDGPU_RUNPM_GMUX)
++		return r;
+ 
+ 	if (amdgpu_sriov_vf(adev))
+ 		amdgpu_virt_release_full_gpu(adev, false);
