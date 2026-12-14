@@ -324,6 +324,8 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Extended the cumulative-source regression to assert the early-fini → KFD/userqueue → SMU shutdown → reverse hardware-fini order and the generic `hw_fini` wrapper's error handling.
 - [x] Confirmed the Verde order starts with SI DPM shutdown before the reverse walk, then UVD, Display Core, SI DMA, GFX, IH, GMC and SI common. The wrapper currently logs callback errors but unconditionally clears `status.hw`, so that flag cannot prove a finalizer succeeded.
 - [x] Traced SI DPM under `no_hw_access`: guarded reads return zero, but the SI SMC-running predicate interprets zero reset/clock fields as running and may enter bounded 200 ms/1 s command-response polling with writes discarded. This is a false-state/wasted-wait issue, not evidence of unguarded MMIO.
+- [x] Extended the cumulative source regression into `amdgpu_device_ip_fini()` software teardown, including UVD scheduler/BO/ring cleanup, DMUB BO cleanup, and GMC VM/GEM/TTM cleanup entry points.
+- [ ] Those cleanup calls retain job/fence/BO/DRM-file dependencies and are only structurally checked. Do not skip callbacks or force fence signals; close/remove synchronization and device-loss resource lifetime still require a production-path design and concurrency qualification.
 - [x] Re-ran the full shell suite after adding those production-source assertions: **40/40 passed**. Post-suite CPU package temperature was 60°C; 75 GiB remained free.
 - [x] Re-ran the complete shell regression suite with the test mapped to the cumulative KUnit source fixture: **40/40 passed**. Shell syntax and `makepkg --printsrcinfo` passed; post-test CPU package sample was 62°C and 75 GiB remained free.
 - [ ] This improves source evidence only. No callback failure, GPU accessibility, or concurrent teardown is executed; no runtime-PM teardown patch is safe until error-aware software/hardware finalization is designed and tested.
@@ -333,5 +335,6 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 
 - [x] Owner raised the temporary build concurrency cap to eight jobs. `scripts/build-packages.sh` defaults to eight, accepts 1–8, and rejects invalid or over-cap values before creating build directories.
 - [x] Updated `tests/test-build-jobs-cap.sh`, `AGENTS.md`, and `docs/qualification.md`. Focused regression and static suite passed; no compilation was started.
+- [x] Full shell suite passed **40/40** with the new cap; wrapper syntax and PKGBUILD metadata passed. Post-test CPU package sample was 62°C and 75 GiB remained free. No compilation was run.
 - [x] Full shell regression suite passed **40/40** with the new cap; wrapper syntax and PKGBUILD metadata passed. Post-test CPU package sample was 62°C and 75 GiB remained free. No compilation was run.
 - [ ] The completed-build fingerprint now correctly differs because the build wrapper and its regression changed. Do not reuse existing build outputs unless the fingerprint is re-established; the full pkgrel-29 build remains deferred by the runtime-PM teardown blocker.
