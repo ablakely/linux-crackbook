@@ -1,0 +1,61 @@
+From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
+Subject: [PATCH 36/36] amdgpu: add Display Core stream failure context
+
+Report the candidate signal, link, mode, and connector when Display Core
+stream validation fails. Add a mode_valid rejection diagnostic so a
+connector probe can be separated from an atomic CRTC update. These messages
+use existing software state only and do not perform additional hardware
+access.
+
+---
+--- a/drivers/gpu/drm/amd/display/dc/core/dc_state.c
++++ b/drivers/gpu/drm/amd/display/dc/core/dc_state.c
+@@ -391,7 +391,11 @@
+ 	res = resource_add_otg_master_for_stream_output(
+ 			state, dc->res_pool, stream);
+ 	if (res != DC_OK)
+-		DC_LOG_WARNING("Adding stream %p to context failed with err %d!\n", stream, res);
++		DC_LOG_WARNING("DC stream %p failed (%d): sig=%d link=%d %ux%u@%u kHz\n",
++			       stream, res, stream->signal,
++			       stream->link ? (int)stream->link->link_index : -1,
++			       stream->timing.h_addressable, stream->timing.v_addressable,
++			       stream->timing.pix_clk_100hz / 10);
+ 
+ 	return res;
+ }
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -8027,13 +8027,14 @@
+ 			dc_result = dm_validate_stream_and_context(adev->dm.dc, stream);
+ 
+ 		if (dc_result != DC_OK) {
+-			DRM_DEBUG_KMS("Pruned mode %d x %d (clk %d) %s %s -- %s\n",
+-				      drm_mode->hdisplay,
+-				      drm_mode->vdisplay,
+-				      drm_mode->clock,
+-				      dc_pixel_encoding_to_str(stream->timing.pixel_encoding),
+-				      dc_color_depth_to_str(stream->timing.display_color_depth),
+-				      dc_status_to_str(dc_result));
++			drm_dbg_kms(connector->dev,
++				    "connector=%s mode=%dx%d@%d sig=%d link=%d %s %s: %s\n",
++				    connector->name, drm_mode->hdisplay,
++				    drm_mode->vdisplay, drm_mode->clock, stream->signal,
++				    stream->link ? (int)stream->link->link_index : -1,
++				    dc_pixel_encoding_to_str(stream->timing.pixel_encoding),
++				    dc_color_depth_to_str(stream->timing.display_color_depth),
++				    dc_status_to_str(dc_result));
+ 
+ 			dc_stream_release(stream);
+ 			stream = NULL;
+@@ -8128,6 +8129,11 @@
+ 	if (stream) {
+ 		dc_stream_release(stream);
+ 		result = MODE_OK;
++	} else {
++		drm_dbg_kms(connector->dev,
++			    "%s rejected %s mode %dx%d@%d kHz\n",
++			    __func__, connector->name, mode->hdisplay,
++			    mode->vdisplay, mode->clock);
+ 	}
+ 
+ fail:

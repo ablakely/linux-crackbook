@@ -41,6 +41,7 @@ series=(
   patches/0033-amdgpu-dm-irq-handler-lifetime.patch
   patches/0034-amdgpu-gmux-hpd-work-reference.patch
   patches/0035-amdgpu-gmux-clear-bus-master-on-resume-failure.patch
+  patches/0036-amdgpu-dm-display-validation-context.patch
 )
 [[ -f "$src/Makefile" ]] || { echo "not a kernel source tree: $src" >&2; exit 2; }
 (
