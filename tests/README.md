@@ -1,5 +1,7 @@
 # Test coverage and limits
 
+The pacman channel fixture builds tiny synthetic packages, creates local stable/candidate databases with repo-add, and uses pacman under fakeroot with an isolated root/database to check upgrade and removal ownership. It confirms revision-2 recovery and stock-LTS fixture files survive a candidate update and primary-package removal. It does not test actual kernel packages, initramfs, package hooks, signatures, GRUB, or bootability. The unprivileged fakeroot path may emit expected ownership warnings while extracting fixture packages.
+
 Run the shell regressions from the repository root:
 
 ```sh
@@ -21,6 +23,7 @@ bash tests/test-gmux-vrr-suspend-drain.sh
 tests/test-patch-series-audit.sh
 tests/test-refresh-manifest.sh
 tests/test-discover-arch-lts-commit.sh
+bash tests/test-pacman-repository-channels.sh
 tests/test-detached-signature.sh
 bash tests/test-promotion-record.sh
 IASL=/path/to/iasl bash tests/test-acpi-pr3-script.sh
