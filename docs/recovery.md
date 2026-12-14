@@ -26,7 +26,34 @@ ssh aaron@crackbook 'uname -r; pacman -Q linux-crackbook; \
 
 This development session could not complete that remote read: the local SSH client rejected `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf` for unsafe ownership/permissions, and bypassing global SSH configuration left `crackbook` unresolved. No SSH configuration or CrackBook state was changed. Run the query from a working SSH profile or use CrackBook's reachable address/alias; keep the query read-only.
 
-If the pkgrel-2 archive is present, copy it to THICCpad and require the expected SHA-256 before extraction. If it is absent but CrackBook still has the exact module tree and matching initramfs, retrieve only those read-only inputs. The kernel image installed by this PKGBUILD is `/usr/lib/modules/6.18.67-2-crackbook/vmlinuz`; it is not `/boot/vmlinuz-crackbook-2`. Verify the initramfs path from CrackBook's actual boot entry before copying it. Do not run package installation or modify boot files as part of retrieval.
+If the pkgrel-2 archive is present, the following copies it to THICCpad and rejects any byte mismatch before extracting. Then retrieve the matching initramfs from the path confirmed in CrackBook's active revision-2 boot entry. The kernel image installed by this PKGBUILD is `/usr/lib/modules/6.18.67-2-crackbook/vmlinuz`; the initramfs is a separate generated file. Do not run package installation or modify CrackBook boot files as part of retrieval.
+
+```sh
+THICCPAD_STAGE="$HOME/projects/linux-crackbook/build/revision2-recovery-input"
+mkdir -p "$THICCPAD_STAGE/package" "$THICCPAD_STAGE/boot"
+scp aaron@crackbook:/var/cache/pacman/pkg/linux-crackbook-6.18.67-2-x86_64.pkg.tar.zst \
+  "$THICCPAD_STAGE/"
+printf '%s  %s\n' \
+  '2dd7a1c5171b7e2d9461d79925ddd83714009dd97bd681a35bd7b897272fb86e' \
+  "$THICCPAD_STAGE/linux-crackbook-6.18.67-2-x86_64.pkg.tar.zst" \
+  | sha256sum --check -
+bsdtar -xf "$THICCPAD_STAGE/linux-crackbook-6.18.67-2-x86_64.pkg.tar.zst" \
+  -C "$THICCPAD_STAGE/package"
+install -Dm0644 \
+  "$THICCPAD_STAGE/package/usr/lib/modules/6.18.67-2-crackbook/vmlinuz" \
+  "$THICCPAD_STAGE/boot/vmlinuz"
+mkdir -p "$THICCPAD_STAGE/usr/lib/modules"
+cp -a "$THICCPAD_STAGE/package/usr/lib/modules/6.18.67-2-crackbook" \
+  "$THICCPAD_STAGE/usr/lib/modules/"
+scp aaron@crackbook:/boot/initramfs-linux-crackbook.img \
+  "$THICCPAD_STAGE/boot/initramfs.img"
+find "$THICCPAD_STAGE/usr/lib/modules/6.18.67-2-crackbook" -type f -print0 \
+  | sort -z | xargs -0 sha256sum > "$THICCPAD_STAGE/modules.sha256"
+sha256sum "$THICCPAD_STAGE/boot/vmlinuz" \
+  "$THICCPAD_STAGE/boot/initramfs.img" > "$THICCPAD_STAGE/images.sha256"
+```
+
+Confirm the actual initramfs pathname before the final `scp`; substitute the SSH target and remote package path if needed. Extract only after the package digest matches. This yields a candidate staging input, not a verified recovery package yet: compare the image with the extracted package image, confirm the module release and metadata, inspect the copied initramfs contents, and record the full input manifest before building `linux-crackbook-recovery`.
 
 For a direct read-only transfer to THICCpad (set `THICCPAD_STAGE` to a new local staging directory first), stream the confirmed image, initramfs, and complete module tree:
 
