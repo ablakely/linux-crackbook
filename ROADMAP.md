@@ -309,3 +309,11 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Focused `fbmem.o` compile completed with four jobs; CPU package sample 68°C; 75 GiB free. This was not a full kernel/module build or package.
 - [x] Full shell suite 39/39 and static suite passed; shell syntax and `makepkg --printsrcinfo` passed.
 - [ ] Failed-resume DRM/fence/scheduler lifetime, in-flight Display Core exclusion, practical Radeon idle eligibility, production callback execution, real revision-2 recovery payload, and physical qualification remain open. Do not build or activate pkgrel 29 until source safety blockers close.
+
+
+## Verde failed-resume finalizer inventory (2026-12-14)
+
+- [x] Inspected the exact Linux 6.18.67 CHIP_VERDE IP registration and each selected `hw_fini` callback. GMC v6, SI IH, GFX v6, SI DMA, legacy DPM, Display Core and UVD have hardware-facing or mixed finalizers; SI common is a no-op; VCE is not registered for Verde.
+- [x] Added `tests/test-verde-failed-fini-inventory.sh` to check the production registration and reviewed callback operation shape, and included the test in static checks, the full runner, and completed/resumable build fingerprints.
+- [x] `scripts/check-static.sh` passed; the complete shell regression suite passed **40/40**. Peak observed CPU package temperature after source tests: 59°C; free space: 75 GiB. No compile was needed or run.
+- [ ] This is a static inventory only. Callback execution, transition/removal races, PCI/rail state and physical runtime PM remain unqualified. The failure-safe teardown design is still open; do not build or activate pkgrel 29 runtime PM until the blocker closes.
