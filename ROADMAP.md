@@ -284,3 +284,9 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] The focused test passes. `scripts/check-static.sh` passes and the complete runner passes **38/38** shell regressions, including the new production-source lock-boundary check. Shell syntax, `makepkg --printsrcinfo`, source-manifest hashes, and whitespace checks pass.
 - [x] Closed a resumable-fingerprint gap: `scripts/check-static.sh` is now part of resumable-build inputs, and the patch-inventory regression verifies both it and the indexed-locking test are fingerprinted. The focused inventory regression passes.
 - [ ] The test cannot prove runtime lock behavior, interrupt timing, power-rail state, or late-completion attribution. No kernel patch, build, package, install, or physical transition is part of this test-only change.
+
+## Switcheroo runtime-PM error-path coverage (2026-12-13)
+
+- [x] Corrected stale documentation that described the original 6.18.67 switcheroo implementation. Cumulative patches 0005/0014 now check the IGD route and GMUX power-on errors, gate PCI/driver resume on readiness, and explicitly handle failed OFF and rollback states.
+- [x] Expanded `tests/test-switcheroo-gmux-domain.sh` to assert production-source resume and suspend error ordering and guarded rollback. Wired it into `scripts/check-static.sh`, resumable fingerprints, and the fingerprint inventory regression; focused test passes.
+- [ ] These remain source-order assertions, not PM callback fault injection or execution. PM-core state after rollback errors, and physical power transitions, remain unqualified.
