@@ -52,6 +52,8 @@ series=(
   patches/0034-amdgpu-gmux-hpd-work-reference.patch
   patches/0035-amdgpu-gmux-clear-bus-master-on-resume-failure.patch
   patches/0036-amdgpu-dm-display-validation-context.patch
+  patches/0037-amdgpu-gmux-suspend-rollback-stage.patch
+  patches/0038-amdgpu-gmux-preserve-sleep-state-on-resume-error.patch
 )
 mapfile -t paths < <(
   for patch in "${series[@]}"; do sed -n 's#^+++ b/##p' "$root/$patch"; done | sort -u
