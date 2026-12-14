@@ -5,6 +5,7 @@ gmux="$root/patches/0002-apple-gmux-indexed-igd-routing.patch"
 pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
 "$root/tests/test-detached-signature.sh"
+"$root/tests/test-discover-arch-lts-commit.sh"
 grep -Fq 'vupdate_workqueue' "$root/patches/0031-amdgpu-dm-drain-vrr-offload-work.patch"
 grep -Fq 'flush_workqueue(dm->vupdate_workqueue)' "$root/patches/0032-amdgpu-dm-flush-vrr-before-d3.patch"
 grep -Fq 'static bool force_igd;' "$gmux"
@@ -85,8 +86,6 @@ if [[ -s "$root/build/patch-validation/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c" 
 	"$root/tests/test-gmux-idle-work-drain.sh" "$root/build/patch-validation"
 	bash "$root/tests/test-gmux-vrr-work-drain.sh" "$root/build/patch-validation"
 	bash "$root/tests/test-gmux-vrr-suspend-drain.sh" "$root/build/patch-validation"
-	bash "$root/tests/test-gmux-dm-irq-lifetime.sh" "$root/build/patch-validation"
-bash "$root/tests/test-gmux-hpd-work-reference.sh" "$root/build/patch-validation"
 	"$root/tests/test-gmux-remove-device-loss.sh" "$root/build/kunit-source"
 fi
 if [[ -s "$root/build/kunit-source/drivers/gpu/drm/amd/display/dc/inc/core_status.h" ]]; then
@@ -96,3 +95,7 @@ if [[ -s "$root/build/kunit-source/drivers/gpu/drm/clients/drm_fbdev_client.c" ]
 	"$root/tests/test-gmux-suspend-static-blockers.sh" "$root/build/kunit-source"
 fi
 echo 'Static guards, default-disabled parameter, VGA export, and package naming verified.'
+
+bash "$root/tests/test-gmux-dm-irq-lifetime.sh" "$root/build/patch-validation"
+
+bash "$root/tests/test-gmux-hpd-work-reference.sh" "$root/build/patch-validation"
