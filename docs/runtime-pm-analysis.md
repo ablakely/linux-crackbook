@@ -14,7 +14,7 @@ New revision-2 owner evidence establishes the actual HDMI video owner: with Inte
 
 ### Current suspend-policy blockers in the pinned build
 
-An exact source/config review of the current pkgrel-25 source series (not fully built or packaged) found that it is expected to refuse every runtime suspend on this configuration until the static gates are redesigned safely:
+An exact source/config review of the current pkgrel-26 source series (not fully built or packaged) found that it is expected to refuse every runtime suspend on this configuration until the static gates are redesigned safely:
 
 - `config.x86_64` sets `CONFIG_DRM_FBDEV_EMULATION=y` and `CONFIG_DRM_CLIENT_DEFAULT="fbdev"`. AMDGPU probe calls `drm_client_setup()` when its connector list is nonempty. The DRM client setup selects fbdev; its setup creates/registers a persistent internal DRM client that is released at device unregister. Patch 0019 refuses suspend whenever `filelist_internal` is nonempty. The MacBook's Radeon exposes connectors, so this gate is expected to remain busy for the lifetime of the driver.
 - The stock AMDGPU `amdgpu_runtime_idle_check_display()` also refuses runtime suspend if **any** connector status is connected, except when `amdgpu_runtime_pm == -2`. In GMUX mode the mode detector rejects every explicit `amdgpu.runpm` override and leaves its default `-1`. The owner reports Radeon eDP-2 connected even with no CRTC, and HDMI-A-3 connected when in use. Thus the connected phantom eDP alone can veto idle suspend, even when the Radeon is not driving the panel.

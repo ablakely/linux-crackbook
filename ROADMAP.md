@@ -204,3 +204,10 @@ Pkgrel-21 source work (2026-12-13): patch 0032 extends the VMIN/VRR queue lifeti
 - [x] Rerun the complete applicable shell/static regression suite with the full cumulative source fixture; all invoked checks passed. Static `PARTIAL` findings remain open and do not count as production callback qualification.
 - [ ] Continue production-level GMUX removal/Display Core concurrency review. A DM atomic-commit access-loss guard and a close-versus-fence-force-completion protocol are still unresolved and block any runtime power transition.
 - [ ] Recheck the corrected AMDGPU idle-open series against the pinned source when a complete revision is posted; v5 patch 3/4 was withdrawn by its author and is not suitable to apply as-is.
+
+## pkgrel 26 source work — fbcon failed-handoff recovery (2026-12-13)
+
+- [x] Make patch 0021 check replacement mapping failure and fall back through fbcon's existing console-unbind cleanup instead of leaving mappings to an unregistering framebuffer.
+- [x] Extend the pinned-source regression for the mapping error, diagnostic, and fallback cleanup; retain verification of framebuffer unregister ordering.
+- [x] Validate all 36 patches cumulatively, pass strict checkpatch, static/shell/source-metadata checks, and compile `fbcon.o` with four jobs. Restore and verify the retained pkgrel-6 source/object/config artifacts.
+- [ ] Full pkgrel-26 build/package remains deferred. Runtime-PM failed-resume release races and Display Core transition barriers are unresolved; the fbcon patch also awaits upstream review and physical console qualification.

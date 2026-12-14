@@ -1,29 +1,27 @@
 From: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
-Subject: [PATCH] fbcon: hand off to another registered framebuffer on unbind
+Subject: [PATCH] fbcon: hand off to another registered framebuffer safely
 
 During framebuffer removal, fbcon_fb_unbind() runs before the framebuffer
-is removed from fbcon_registered_fb. It only searches for a replacement
-already mapped to a console. A registered replacement can therefore be
-missed, fbcon can be unbound, and fbcon_fb_unregistered() can later update
-info_idx and the console map without binding fbcon again.
+is removed from fbcon_registered_fb. A registered replacement can therefore
+be missed even though fbcon_fb_unregistered() later selects it as info_idx.
 
-When there is no mapped replacement, select the first other registered fb
-before falling back to the dummy console. This uses the same ordering as
-fbcon_fb_unregistered() when it selects a replacement info_idx.
+Try the first other registered framebuffer when no console-mapped
+replacement exists. If opening or mapping that replacement fails, clear
+mappings for the departing framebuffer and use the existing fbcon unbind
+path rather than leaving consoles pointed at an unregistering fb_info.
 
 This is a generic fbcon handoff fix. It does not change framebuffer driver
 registration or system framebuffer ownership.
 
 Signed-off-by: Linux CrackBook project <linux-crackbook@users.noreply.github.com>
----
- drivers/video/fbdev/core/fbcon.c | 15 +++++++++++++++
- 1 file changed, 15 insertions(+)
 
-diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index 2f45253f96a390fe1a8fa7919176dc2f479f2d75..d97119fc68f5b932c6847c639d795a3d568d7538 100644
+---
+ drivers/video/fbdev/core/fbcon.c | 28 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 25 insertions(+), 3 deletions(-)
+
 --- a/drivers/video/fbdev/core/fbcon.c
 +++ b/drivers/video/fbdev/core/fbcon.c
-@@ -2958,6 +2958,21 @@ void fbcon_fb_unbind(struct fb_info *info)
+@@ -2958,12 +2958,35 @@
  		}
  	}
  
@@ -44,6 +42,23 @@ index 2f45253f96a390fe1a8fa7919176dc2f479f2d75..d97119fc68f5b932c6847c639d795a3d
 +
  	if (new_idx != -1) {
  		for (i = first_fb_vc; i <= last_fb_vc; i++) {
- 			if (con2fb_map[i] == idx)
+-			if (con2fb_map[i] == idx)
+-				set_con2fb_map(i, new_idx, 0);
++			if (con2fb_map[i] == idx) {
++				if (set_con2fb_map(i, new_idx, 0)) {
++					pr_warn("fbcon: failed to hand off fb%d to fb%d\n",
++						idx, new_idx);
++					new_idx = -1;
++					break;
++				}
++			}
+ 		}
+-	} else {
++	}
++
++	if (new_idx == -1) {
+ 		struct fb_info *info = fbcon_registered_fb[idx];
+ 
+ 		/* This is sort of like set_con2fb_map, except it maps
 -- 
 2.51.0

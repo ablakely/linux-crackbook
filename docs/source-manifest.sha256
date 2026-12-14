@@ -17,7 +17,7 @@
 5b1f4c30ac40a78f3cda07c71262bc445e59331ad4209475749f16ebaa66d1ba  patches/0022-amdgpu-dm-guard-irq-on-gmux-loss.patch
 60b945ad78401768a6ed96c57a046a18c5712978042a28e4d907a6ffdabfa76f  patches/0033-amdgpu-dm-irq-handler-lifetime.patch
 6d58b663c73d3001563fd16d92fa8d4895c39851c2188884e2f4a2d092d74bc0  patches/0024-amdgpu-gmux-release-remove-serialization.patch
-80fd5d4ed37808adf5cf2523107390ebfd34932dc18c9f7dd62de148f0865d30  patches/0021-fbcon-select-registered-handoff.patch
+17d454465a7c4aed7abb21d5484748422ee60a7cfb0f2a880f61c42547a50fe0  patches/0021-fbcon-select-registered-handoff.patch
 86cdbc5c49d41767d0969975cf3c09c505be59288fcbdd11254561786097bacf  patches/0004-apple-gmux-indexed-transactions.patch
 97daf031987d101e996715376de23e7ffbe56d47157252adae39013017e70a9c  config.x86_64
 a5497e9e0a47a581cf7d259419b1ede98096512d2e671222caf59a06816c9167  0002-drm-amdgpu-avoid-memory-allocation-in-the-critical-c.patch
