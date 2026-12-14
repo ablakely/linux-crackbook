@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+tree=${1:-$root/build/runtimepm-pristine}
+amd=$tree/drivers/gpu/drm/amd
+for file in \
+	"$amd/amdgpu/si.c" \
+	"$amd/amdgpu/gmc_v6_0.c" \
+	"$amd/amdgpu/si_ih.c" \
+	"$amd/amdgpu/gfx_v6_0.c" \
+	"$amd/amdgpu/si_dma.c" \
+	"$amd/pm/legacy-dpm/si_dpm.c" \
+	"$amd/display/amdgpu_dm/amdgpu_dm.c" \
+	"$amd/amdgpu/uvd_v3_1.c"; do
+	[[ -s $file ]] || { echo "required Verde finalizer source missing: $file" >&2; exit 2; }
+done
+
+python3 - "$amd" <<'PY'
+from pathlib import Path
+import sys
+
+amd = Path(sys.argv[1])
+
+def body(path, signature):
+    text = path.read_text()
+    start = text.index(signature)
+    opening = text.index("{", start)
+    depth = 0
+    for pos in range(opening, len(text)):
+        if text[pos] == "{":
+            depth += 1
+        elif text[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[opening + 1:pos]
+    raise AssertionError(f"unterminated function {signature} in {path}")
+
+si = (amd / "amdgpu/si.c").read_text()
+block_select = si[si.index("int si_set_ip_blocks("):]
+verde = block_select[block_select.index("case CHIP_VERDE:"):block_select.index("case CHIP_OLAND:")]
+for registered in (
+    "si_common_ip_block", "gmc_v6_0_ip_block", "si_ih_ip_block",
+    "gfx_v6_0_ip_block", "si_dma_ip_block", "si_smu_ip_block",
+    "dm_ip_block", "uvd_v3_1_ip_block",
+):
+    assert registered in verde, f"CHIP_VERDE registration missing {registered}"
+assert not any("amdgpu_device_ip_block_add(adev, &vce_v1_0_ip_block)" in line and
+                not line.lstrip().startswith("/*") for line in verde.splitlines()), \
+    "VCE unexpectedly registered for CHIP_VERDE"
+
+checks = {
+    "amdgpu/gmc_v6_0.c": ("gmc_v6_0_hw_fini", "gmc_v6_0_gart_disable"),
+    "amdgpu/si_ih.c": ("si_ih_hw_fini", "si_ih_irq_disable"),
+    "amdgpu/gfx_v6_0.c": ("gfx_v6_0_hw_fini", "gfx_v6_0_cp_enable"),
+    "amdgpu/si_dma.c": ("si_dma_hw_fini", "si_dma_stop"),
+    "pm/legacy-dpm/si_dpm.c": ("si_dpm_hw_fini", "si_dpm_disable"),
+    "display/amdgpu_dm/amdgpu_dm.c": ("dm_hw_fini", "amdgpu_dm_hpd_fini"),
+    "amdgpu/uvd_v3_1.c": ("uvd_v3_1_hw_fini", "RREG32(mmUVD_STATUS)"),
+}
+for relative, (function, operation) in checks.items():
+    text = body(amd / relative, f"static int {function}(")
+    assert operation in text, f"{function} no longer shows reviewed operation {operation}"
+
+si_common = body(amd / "amdgpu/si.c", "static int si_common_hw_fini(")
+assert si_common.strip() == "return 0;", "SI common hw_fini changed; re-review its classification"
+uvd = body(amd / "amdgpu/uvd_v3_1.c", "static int uvd_v3_1_hw_fini(")
+assert "cancel_delayed_work_sync" in uvd and "uvd_v3_1_stop" in uvd
+dm = body(amd / "display/amdgpu_dm/amdgpu_dm.c", "static int dm_hw_fini(")
+assert "amdgpu_dm_irq_fini" in dm and "amdgpu_dm_fini" in dm
+
+print("PASS: CHIP_VERDE finalizer registration and reviewed callback operations are present")
+print("LIMIT: static inventory only; it does not execute callbacks or qualify powered-off hardware access")
+PY
