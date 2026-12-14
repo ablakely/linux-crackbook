@@ -1,6 +1,6 @@
 # AMDGPU failed-resume file teardown audit
 
-Source reviewed: pinned Linux 6.18.67 and the cumulative project patch series through patch 0034. This is source analysis; it is not callback execution or hardware qualification.
+Source reviewed: pinned Linux 6.18.67 and the cumulative project patch series through patch 0039. This is source analysis; it is not callback execution or hardware qualification.
 
 ## Current removal blocker: Verde IP finalization after failed resume
 
@@ -14,11 +14,14 @@ Do not add a blanket skip of IP finalization: it can strand IRQ, ring, display, 
 
 | Area | Current evidence | What it does not qualify |
 | --- | --- | --- |
-| GMUX identity, eligibility, transaction, route, and readiness helpers | 14 helper-level KUnit cases previously passed under QEMU TCG; focused patches add source assertions | Actual indexed I/O, GPE timing, route/power rails, or full driver callbacks |
-| AMDGPU runtime suspend/open/system-sleep callback wiring | Production-source tests check guards, PM references, client counts, errors, and ordering | PM-core callback execution, concurrent races, real usage accounting, or physical state |
-| Remove, close, IRQ, DM, HPD, and workqueue ordering | Tests inspect production functions in the cumulative tree; selected objects have focused Kbuild passes | Runtime race interleavings, every Verde IP fini callback, stuck GPU fences, or MMIO/AUX safety |
-| Kernel and package build | Full pkgrel 6 kernel/modules and headers packages were built and inspected; later source checkpoints have focused object compilation only | Later pkgrel 7–23 as full candidates, or any hardware behavior |
-| Hardware graphics | Owner qualified pkgrel 2 hybrid graphics and PRIME; display-wake and HDMI cable symptoms are separately recorded | Runtime Radeon suspend/resume or any current source candidate boot |
+| GMUX policy and transaction helpers | 14 helper-level KUnit cases pass under QEMU TCG; source regressions check production eligibility, transaction ordering, and switcheroo error propagation | KUnit invokes shared helper callbacks, not indexed GMUX I/O, GPE timing, switcheroo PM domain, or physical power rails |
+| AMDGPU runtime suspend/open/system-sleep | Static production-source regressions inspect callback guards, PM references, DRM client counts, error paths, and order | No production PM callback has been executed with injected faults; no concurrent callback/usage-count test or physical state test |
+| Failed resume, removal, DRM close/postclose, scheduler/fences | Static tests trace real DRM/AMDGPU/PM-core functions and report known partial paths; focused object builds exist for selected patches | No execution of failed-resume callback, close/remove interleaving, scheduler cancellation, DMA quiescence, or device-lost resource lifetime |
+| Display Core, IRQ, HPD, and asynchronous work | Static tests verify selected producer, guard, drain, and teardown ordering; focused Kbuild compiles selected objects | No racing worker/transition test, exhaustive Verde IP-finalizer execution, or proof against direct DC MMIO/AUX after uncertain power |
+| Kernel and package build | Pkgrel 6 is the latest fully built/inspected candidate; pkgrel 29 patch 0039 has focused `fbmem.o` compilation only | No pkgrel 7–29 full candidate build/package; no physical behavior is inferred from focused compilation |
+| Hardware graphics | Owner qualified pkgrel 2 Intel Retina + Radeon PRIME, and simultaneous HDMI steady state; the dual-display wake failure and cable artifact are separate records | No Radeon runtime suspend/resume, no display-wake fix, and no current source candidate boot |
+
+There is currently no test that executes the production AMDGPU/GMUX runtime-PM callback path. Source tests parse and assert production control flow; helper KUnit tests exercise shared policy helpers using synthetic callback operations. Treat the table's evidence according to those boundaries.
 
 ## System-sleep callback failure unwind (source review)
 
