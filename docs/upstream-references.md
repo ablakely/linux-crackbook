@@ -103,3 +103,11 @@ Project patch 0033 backports the `amdgpu_dm_irq.c` synchronization changes. It i
 - Stable backport: [`ec01397e6c4082f78e1a40e0baff7c8979653dda`](https://git.kernel.org/stable/c/ec01397e6c4082f78e1a40e0baff7c8979653dda), included in Linux 6.18.63 and therefore present in the pinned 6.18.67 source.
 - The fix makes the reference count follow CRTC transitions: acquire only on inactive-to-active, and drop on active-to-inactive. The pinned-source regression confirms `amdgpu_dm_commit_streams()` no longer takes a second reference for an already-active modeset and checks the matching release loop.
 - This upstream fix addresses display-CRTC reference leaks only. It does not remove the separate GMUX per-DRM-file reference that currently keeps the persistent fbdev client active, and it does not qualify runtime PM for MacBookPro11,5.
+
+
+## fbmem registration when fbcon takeover fails
+
+- Upstream series: `[PATCH v4 2/2] fbdev: fbmem: don't fail registration when fbcon cannot take over`, Message-ID `<20261206160801.17630-1-25031212351@stu.xidian.edu.cn>`, posted 2026-12-06 ([thread](https://lkml.iu.edu/hypermail/linux/kernel/2612.0/16003.html), [archived thread](https://lore-kernel.gnuweeb.org/dri-devel/20261206160801.17630-1-25031212351%40stu.xidian.edu.cn/T/)). Original author/co-author/sign-off attribution is retained in project patch 0039.
+- Maintainer Helge Deller replied that the series was applied on 2026-12-09 ([reply](https://lore-kernel.gnuweeb.org/dri-devel/fd0e1af3-5a78-4eb6-b4dd-3d61fc627092%40gmx.de/)). The change is absent from pinned Linux 6.18.67 `fbmem.c`; patch 0039 is the independent minimal backport.
+- Patch 0039 SHA-256: `a58a731c29783b9b8146fa95f75a0146205ad4f0ca78514c061bff3a245bb39c`.
+- Scope is registration lifetime only: after `registered_fb[]` has been updated, failure of auxiliary fbcon takeover must not make registration appear to fail. It does not fix/qualify the simpledrm-to-i915 handoff; retain the physically qualified `initcall_blacklist=sysfb_init` workaround.
