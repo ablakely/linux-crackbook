@@ -95,3 +95,10 @@ Decision: do not import the pending mailing-list driver series or any firmware b
 The pinned Linux 6.18.67 tree lacks the reviewed fix for DM IRQ handler-table/workqueue races. Backport reference: upstream commit [`0d6453fd6e17aa091da6ca24ce8b1a6dbc94b7ad`](https://git.zx2c4.com/wireguard-linux/commit/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c?id=0d6453fd6e17aa091da6ca24ce8b1a6dbc94b7ad), authored by Geoffrey McRae, reviewed by Leo Li, and committed by Alex Deucher. The v2 discussion and patch are preserved at [mail archive message 146704](https://www.mail-archive.com/amd-gfx%40lists.freedesktop.org/msg146704.html) and the [GNUweeb thread](https://lore.kernel.org/amd-gfx/20260709031835.3395558-1-geoffrey.mcrae%40amd.com/T/).
 
 Project patch 0033 backports the `amdgpu_dm_irq.c` synchronization changes. It intentionally omits the upstream `amdgpu_dm.c` call-site relocation because patch 0031 already explicitly drains IRQ handlers on initialization unwind and before normal DM teardown. The source regression checks ordering but does not exercise concurrent IRQ/work callbacks.
+
+## AMDGPU Display Core runtime-PM reference balance
+
+- Upstream change: [`b456f591f925fbd6b33770d0eec1b51c2f9d41c1`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=b456f591f925fbd6b33770d0eec1b51c2f9d41c1), `drm/amd/display: take a runtime PM reference only when a CRTC turns on`.
+- Stable backport: [`ec01397e6c4082f78e1a40e0baff7c8979653dda`](https://git.kernel.org/stable/c/ec01397e6c4082f78e1a40e0baff7c8979653dda), included in Linux 6.18.63 and therefore present in the pinned 6.18.67 source.
+- The fix makes the reference count follow CRTC transitions: acquire only on inactive-to-active, and drop on active-to-inactive. The pinned-source regression confirms `amdgpu_dm_commit_streams()` no longer takes a second reference for an already-active modeset and checks the matching release loop.
+- This upstream fix addresses display-CRTC reference leaks only. It does not remove the separate GMUX per-DRM-file reference that currently keeps the persistent fbdev client active, and it does not qualify runtime PM for MacBookPro11,5.

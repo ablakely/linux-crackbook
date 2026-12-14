@@ -132,6 +132,10 @@ This means the current opt-in GMUX mode is fail-safe but does not provide practi
 
 The next implementable architecture gate is a reviewed, corrected upstream series for operation-scoped resume references and deferred VM initialization, rebased onto the exact pinned source. It must cover every ioctl/hardware path, internal fbdev operation, PRIME job/fence lifetime, and postclose after failed resume. Until that design is integrated and production-path tested, preserve the current client references and report the feature as opt-in but expected to remain powered in desktop use.
 
+#### Display CRTC reference accounting already fixed upstream
+
+The pinned v6.18.67 source already contains the stable backport of upstream commit `b456f591f925fbd6b33770d0eec1b51c2f9d41c1` (`ec01397e6c4082f78e1a40e0baff7c8979653dda` on the 6.18 stable branch). AMDGPU DM acquires one runtime-PM reference only when a CRTC changes inactive-to-active and drops it for active-to-inactive transitions. No downstream backport is needed. `tests/test-amdgpu-display-runpm-ref-count.sh` asserts the production source does not also acquire a reference during an already-active stream modeset and that the matching disable loop releases references. This closes a known reference leak; it does not resolve the separate retained file reference or qualify the GMUX runtime-PM integration.
+
 ## Framebuffer handoff review
 
 The owner-qualified `initcall_blacklist=sysfb_init` workaround prevents firmware sysfb/simpledrm from registering the initial framebuffer, allowing i915 to claim fb0. Keep this per-entry workaround; no replacement has physical qualification.
