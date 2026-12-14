@@ -2,6 +2,18 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 jobs=${JOBS:-4}
+[[ $jobs =~ ^[1-4]$ ]] || {
+	echo 'JOBS must be an integer from 1 through 4 while the temporary THICCpad cap is active' >&2
+	exit 2
+}
+if [[ ${1:-} == --print-jobs && $# == 1 ]]; then
+	printf '%s\n' "$jobs"
+	exit 0
+fi
+if (($#)); then
+	echo 'usage: build-packages.sh [--print-jobs]' >&2
+	exit 2
+fi
 mkdir -p "$root/build" "$root/packages" "$root/dist"
 export MAKEFLAGS="-j$jobs --jobserver-style=pipe"
 export SRCDEST="$root/dist"

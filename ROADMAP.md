@@ -146,6 +146,8 @@ Delayed IB work regression (2026-12-13): `tests/test-amdgpu-delayed-init-pm-orde
 
 The corrected compiled-source comparator rejected a synthetic mutation in patch-0036's `dc_state.c`, then accepted the clean cumulative fixture with all 36 patched files matching. This validates the comparator's patch-0036 coverage only, not a compiled candidate.
 
+- [x] Enforce the temporary THICCpad four-job build cap in `scripts/build-packages.sh`; reject invalid or over-cap `JOBS` before creating build directories. Add a no-build `--print-jobs` probe and regression cases for default, four, invalid, and over-cap settings. Static suite and shell syntax pass; no compilation was launched.
+
 Pkgrel-17 source work (2026-12-13): patch 0028 applies cumulatively to the pinned Linux 6.18.67 tree. Checkpatch strict reports zero warnings. The fail-fast applicable shell regression sweep, source checks, ACPI inspection, synthetic package coexistence, patch hash verification and `makepkg --printsrcinfo` pass. Focused `amdgpu_dm_crtc.o` compilation passes through Kbuild's AMDGPU display include path; the retained pkgrel-6 source/object/command file were restored byte-for-byte. This is focused compilation, not a pkgrel-17 full kernel build or package. The 14-case helper KUnit suite remains the previously recorded QEMU TCG result; this patch does not change its helpers. Do not claim runtime-PM callback or hardware qualification.
 
 - [x] Extend the failed-resume asynchronous-worker audit to VRR timing updates, DMUB notification callbacks, HPD RX offload and HDMI HPD debounce. Patch 0029 gates the identified DC work while keeping reference and work-object cleanup; add production-source regression coverage and update pkgrel to 18.
