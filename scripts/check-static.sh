@@ -6,6 +6,7 @@ pkg="$root/PKGBUILD"
 source_tree=${1:-$root/build/runtimepm-pristine}
 "$root/tests/test-detached-signature.sh"
 "$root/tests/test-discover-arch-lts-commit.sh"
+bash "$root/tests/test-pacman-repository-channels.sh"
 grep -Fq 'vupdate_workqueue' "$root/patches/0031-amdgpu-dm-drain-vrr-offload-work.patch"
 grep -Fq 'flush_workqueue(dm->vupdate_workqueue)' "$root/patches/0032-amdgpu-dm-flush-vrr-before-d3.patch"
 grep -Fq 'static bool force_igd;' "$gmux"
